@@ -1,0 +1,87 @@
+  // ==================== FLOATING BUTTON ====================
+  function createFloatingButton() {
+    if (document.getElementById('pinboard-fab')) return;
+    var settings = getSettings();
+
+    // Criar o botão com estilo nativo do X
+    var fab = document.createElement('button');
+    fab.id = 'pinboard-fab';
+    fab.setAttribute('role', 'button');
+    fab.setAttribute('type', 'button');
+    fab.innerHTML = "<svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"currentColor\"><path d=\"M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z\"></path></svg>";
+    fab.title = "Abrir Meus Bookmarks (".concat(settings.shortcuts.openGallery.toUpperCase(), ")");
+    fab.onclick = function (e) {
+      if (e.detail === 0) return;
+      createGalleryModal();
+    };
+
+    // Estilo nativo do X - fundo preto com bordas arredondadas e glow
+    fab.style.cssText = "\n            position: fixed; bottom: 20px; right: 80px; z-index: 9998;\n            width: 57px; height: 57px; border-radius: 16px;\n            background: rgb(0, 0, 0); color: rgb(231, 233, 234);\n            border: 1px solid rgba(255, 255, 255, 0.3);\n            cursor: pointer; display: flex; align-items: center; justify-content: center;\n            transition: background 0.2s, transform 0.2s;\n            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);\n        ";
+    fab.onmouseover = function () {
+      return fab.style.background = 'rgb(22, 24, 28)';
+    };
+    fab.onmouseout = function () {
+      return fab.style.background = 'rgb(0, 0, 0)';
+    };
+    document.body.appendChild(fab);
+
+    var observedGrokDrawer = null;
+    var drawerResizeObserver = null;
+
+    // Sincronizar posição com o GrokDrawer
+    function syncPosition() {
+      var path = window.location.pathname;
+      var routeState = getFabRouteState(path);
+      if (routeState === 'disabled') {
+        fab.style.display = 'flex';
+        fab.style.opacity = '0.5';
+        fab.style.pointerEvents = 'none';
+      } else if (routeState === 'hidden') {
+        fab.style.display = 'none';
+      } else {
+        fab.style.display = 'flex';
+        fab.style.opacity = '1';
+        fab.style.pointerEvents = 'auto';
+      }
+      var grokDrawer = document.querySelector('[data-testid="GrokDrawer"]');
+      if (drawerResizeObserver && grokDrawer !== observedGrokDrawer) {
+        if (observedGrokDrawer) drawerResizeObserver.unobserve(observedGrokDrawer);
+        observedGrokDrawer = grokDrawer;
+        if (observedGrokDrawer) drawerResizeObserver.observe(observedGrokDrawer);
+      }
+      if (grokDrawer) {
+        var grokRect = grokDrawer.getBoundingClientRect();
+        var grokAnchor = grokDrawer.querySelector('[data-testid="GrokDrawerHeader"]') || grokDrawer;
+        var grokAnchorRect = grokAnchor.getBoundingClientRect();
+        // Centralizar diretamente sobre o botão do Grok. Usar a posição
+        // absoluta evita o deslocamento causado pela scrollbar no Chromium.
+        fab.style.bottom = window.innerHeight - grokRect.top + 12 + 'px';
+        fab.style.left = grokAnchorRect.left + grokAnchorRect.width / 2 - fab.offsetWidth / 2 + 'px';
+        fab.style.right = 'auto';
+      } else {
+        fab.style.left = 'auto';
+        fab.style.right = '80px';
+      }
+    }
+
+    var schedulePositionSync = createAnimationFrameScheduler(syncPosition);
+    if (typeof ResizeObserver === 'function') drawerResizeObserver = new ResizeObserver(schedulePositionSync);
+
+    // Sincronizar imediatamente e quando houver mudanças estruturais
+    syncPosition();
+    var posObserver = new MutationObserver(schedulePositionSync);
+    posObserver.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+
+    // Também sincronizar no scroll e resize
+    window.addEventListener('scroll', schedulePositionSync, {
+      passive: true
+    });
+    window.addEventListener('resize', schedulePositionSync, {
+      passive: true
+    });
+  }
+  createFloatingButton();
+

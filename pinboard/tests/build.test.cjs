@@ -33,3 +33,27 @@ test('rendered userscript preserves metadata and removes build-only markers', as
   assert.equal(output.includes('/*__PINBOARD_UI_STATE__*/'), false);
   assert.equal(output.includes('module.exports'), false);
 });
+
+test('ordered source modules concatenate without changing bytes or order', async () => {
+  const { concatenateSourceModules } = await import(buildModuleUrl);
+  const modules = [
+    "(function () {\n",
+    "  function first() {}\n\n",
+    "  function second() {}\n",
+    "})();\n"
+  ];
+
+  assert.equal(concatenateSourceModules(modules), modules.join(''));
+});
+
+test('module manifest accepts ordered JavaScript modules and rejects unsafe entries', async () => {
+  const { parseModuleManifest } = await import(buildModuleUrl);
+
+  assert.deepEqual(
+    parseModuleManifest('["bootstrap.js", "video-player.js"]'),
+    ['bootstrap.js', 'video-player.js']
+  );
+  assert.throws(() => parseModuleManifest('[]'), /non-empty array/);
+  assert.throws(() => parseModuleManifest('["routes.js", "routes.js"]'), /duplicate/);
+  assert.throws(() => parseModuleManifest('["../outside.js"]'), /invalid module filename/);
+});

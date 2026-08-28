@@ -255,9 +255,34 @@ All data is stored via `GM_setValue`/`GM_getValue` in the userscript manager.
 pinboard/
   src/
     metadata.txt           Violentmonkey metadata header
-    legacy.js              Existing userscript body, migrated progressively
     modules/
-      ui-state.cjs         Testable route, scheduling, and player-layout helpers
+      manifest.json        Explicit runtime order for all source modules
+      bootstrap.js         IIFE, Babel helpers, constants, and shared state
+      storage.js           Userscript persistence and normalized local data
+      media.js             X media detection and status URL helpers
+      routes.js            SPA route watcher and delayed reinjection
+      bookmarks.js         Bookmark lookup, tags, modal lifecycle, and UI state
+      telegram.js          Telegram validation, uploads, and backup helpers
+      downloads.js         Downloads, ZIP generation, and image merging
+      tags.js              Tag selector and quick-tag editor
+      settings.js          Settings modal and settings controls
+      autotag.js           Auto-tag rule editor
+      telegram-routes.js   Telegram topic routing UI
+      post-actions.js      In-post buttons and bookmark injection
+      image-overlays.js    Feed image overlay and viewer helpers
+      gallery.js           Gallery shell and modal creation
+      video-player.js      Custom gallery video player and fullscreen behavior
+      gallery-content.js   Gallery card rendering and dynamic tag positioning
+      bulk-actions.js      Selection, bulk actions, and bulk tag editor
+      bookmark-details.js  Bookmark detail modal and merged-media view
+      edit-links.js        Bookmark media-link editor
+      preview.js           Hover preview UI
+      init.js              Userscript initialization and feed observer
+      backup-scan.js       Periodic Telegram backup scan
+      migrations.js        Local data migrations
+      floating-button.js   Floating gallery button and Grok alignment
+      shortcuts.js         Keyboard shortcut handling
+      ui-state.cjs         Testable route, scheduling, layout, and cleanup helpers
   scripts/
     build.mjs              Assembles the installable userscript
     watch.mjs              Rebuilds when a source file changes
@@ -274,9 +299,9 @@ pinboard/
 The repository keeps maintainable source files under `src/`, but Violentmonkey still receives a normal single-file userscript:
 
 ```text
-src/metadata.txt ─┐
-src/legacy.js ────┼─ npm run build ─> pinboard.user.js ─> Violentmonkey
-src/modules/* ────┘
+src/metadata.txt ──────────────┐
+src/modules/manifest.json ─────┼─ npm run build ─> pinboard.user.js ─> Violentmonkey
+src/modules/*.js + ui-state ───┘
 ```
 
 `pinboard.user.js` is a generated artifact. Do not edit it directly because the next build will overwrite those edits.
@@ -287,8 +312,14 @@ src/modules/* ────┘
 2. Open a terminal in the `pinboard/` directory.
 3. Edit the appropriate source file:
    - `src/metadata.txt` for the userscript header, version, grants, matches, and connected hosts.
-   - `src/legacy.js` for functionality that has not yet been extracted into a module.
-   - `src/modules/ui-state.cjs` for route visibility, animation-frame scheduling, player layout, size observation, and cleanup helpers.
+   - `src/modules/routes.js` for SPA navigation and delayed button injection.
+   - `src/modules/floating-button.js` for the FAB and Grok positioning.
+   - `src/modules/gallery.js`, `gallery-content.js`, or `video-player.js` for gallery cards and custom video controls.
+   - `src/modules/bookmarks.js`, `post-actions.js`, and `storage.js` for bookmark behavior and in-post controls.
+   - `src/modules/telegram.js`, `telegram-routes.js`, or `backup-scan.js` for backup behavior.
+   - `src/modules/settings.js`, `tags.js`, or `autotag.js` for the corresponding configuration UI.
+   - `src/modules/ui-state.cjs` for shared, testable route visibility, animation-frame scheduling, player layout, size observation, and cleanup helpers.
+   - `src/modules/manifest.json` only when adding, removing, or reordering a module. Runtime order matters because modules deliberately share one userscript scope.
 4. Add or update tests under `tests/` for every behavior change.
 5. Run `npm run check` before considering the change complete.
 
@@ -304,7 +335,9 @@ No dependency installation is currently required: the build and test suite use N
 | `npm run check` | Run tests, rebuild the userscript, and validate its JavaScript syntax. |
 | `node --check pinboard.user.js` | Validate only the generated userscript syntax. |
 
-The build uses deterministic LF output and produces the same userscript from LF or CRLF source checkouts. It currently concatenates the legacy body with extracted modules without reformatting thousands of existing lines. More sections can be moved from `src/legacy.js` into `src/modules/` incrementally.
+The build reads `src/modules/manifest.json`, concatenates modules in that exact order, injects browser-safe helpers from `ui-state.cjs`, and produces deterministic LF output. The final artifact is one standard userscript; modules share its original IIFE scope, so this migration preserves existing runtime behavior without the risks of a wholesale ES-module rewrite.
+
+Most existing visual styles intentionally remain near the UI code that uses them as inline JavaScript styles. Extracting them to a shared `styles.css` is a separate visual refactor and is not required for the safe module split.
 
 ### Live development with Violentmonkey
 

@@ -1,11 +1,11 @@
 # Pinboard
 
-![Version](https://img.shields.io/badge/version-2.8.1-2ea44f)
+![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgabszap%2Fextensions%2Fmain%2Fpinboard%2Fpackage.json&query=%24.version&label=version&color=2ea44f)
 ![Platform](https://img.shields.io/badge/platform-X%20%2F%20Twitter-000000)
 ![Type](https://img.shields.io/badge/type-userscript-1f6feb)
 ![Browsers](https://img.shields.io/badge/browsers-Chromium%20%7C%20Firefox-6f42c1)
 
-A userscript that replaces X/Twitter's Grok button with a local bookmark system. Bookmarks are stored entirely in your browser via the userscript manager — no account sync, no API keys, full offline access.
+A userscript that provides a local bookmark system. Bookmarks are stored entirely in your browser via the userscript manager — no account sync, no API keys, full offline access.
 
 > UI labels are in Portuguese (pt-BR).
 
@@ -16,11 +16,12 @@ A userscript that replaces X/Twitter's Grok button with a local bookmark system.
 - [Installation](#installation)
 - [Usage](#usage)
 - [Gallery](#gallery)
+- [Custom Video Player](#custom-video-player)
 - [Cloud Backup (Telegram)](#cloud-backup-telegram)
 - [Settings](#settings)
 - [Storage](#storage)
 - [Project Structure](#project-structure)
-- [Development Notes](#development-notes)
+- [Development](#development)
 - [Known Limitations](#known-limitations)
 
 ## Features
@@ -42,6 +43,19 @@ A userscript that replaces X/Twitter's Grok button with a local bookmark system.
 - **Favorites**: star/unstar bookmarks, sort by favorites.
 - **Inline title editing** from the gallery header with Enter/Escape/blur handling.
 - **Visual badges** on grid cards: Telegram backup, Twitter-only, partial backup, merged image, favorite, fallback warning.
+
+### Custom video player
+
+- Uses Pinboard's own controls instead of the browser's native HTML video controls.
+- Includes play/pause, a central play button, seek bar, elapsed/duration time, mute, volume, fullscreen, and double-click fullscreen.
+- Player controls stay hidden outside hover and reappear when the pointer returns.
+- Video tag badges move above the controls while they are visible and return to the normal bottom position when controls hide.
+- Tag offsets follow the controls' real rendered height through `ResizeObserver`, including responsive layout changes.
+- Fullscreen preserves the complete video with `object-fit: contain` on a black background instead of cropping it to fill the viewport.
+- The same custom fullscreen button enters and exits fullscreen; `Escape` remains supported.
+- Explicitly paused videos remain paused after hover, pointer leave, or focus changes.
+- Optional gallery autoplay remains configurable under Settings; autoplay does not override an explicit pause through hover handlers.
+- Video timers, observers, and document listeners are cleaned up when cards rerender or the gallery closes.
 
 ### Tag system
 
@@ -239,17 +253,86 @@ All data is stored via `GM_setValue`/`GM_getValue` in the userscript manager.
 
 ```
 pinboard/
-  pinboard.user.js   Main userscript (single file, no build step)
-  README.md             This file
+  src/
+    metadata.txt           Violentmonkey metadata header
+    legacy.js              Existing userscript body, migrated progressively
+    modules/
+      ui-state.cjs         Testable route, scheduling, and player-layout helpers
+  scripts/
+    build.mjs              Assembles the installable userscript
+    watch.mjs              Rebuilds when a source file changes
+  tests/
+    build.test.cjs         Build determinism and metadata integrity tests
+    ui-state.test.cjs      Node regression tests
+  pinboard.user.js         Generated single-file userscript for installation
+  package.json             Development commands
+  README.md                This file
 ```
 
-## Development Notes
+## Development
 
-- No build step — edit `pinboard.user.js` directly.
-- Run `node -c pinboard.user.js` for syntax validation.
-- Bump `@version` in the userscript header on each release.
+The repository keeps maintainable source files under `src/`, but Violentmonkey still receives a normal single-file userscript:
+
+```text
+src/metadata.txt ─┐
+src/legacy.js ────┼─ npm run build ─> pinboard.user.js ─> Violentmonkey
+src/modules/* ────┘
+```
+
+`pinboard.user.js` is a generated artifact. Do not edit it directly because the next build will overwrite those edits.
+
+### Editing the userscript
+
+1. Install Node.js 18 or newer.
+2. Open a terminal in the `pinboard/` directory.
+3. Edit the appropriate source file:
+   - `src/metadata.txt` for the userscript header, version, grants, matches, and connected hosts.
+   - `src/legacy.js` for functionality that has not yet been extracted into a module.
+   - `src/modules/ui-state.cjs` for route visibility, animation-frame scheduling, player layout, size observation, and cleanup helpers.
+4. Add or update tests under `tests/` for every behavior change.
+5. Run `npm run check` before considering the change complete.
+
+No dependency installation is currently required: the build and test suite use Node.js built-ins.
+
+### Build commands
+
+| Command | Purpose |
+|---|---|
+| `npm run build` | Assemble `src/` into the installable `pinboard.user.js`. |
+| `npm run watch` | Watch `src/` and rebuild `pinboard.user.js` after each save. |
+| `npm test` | Run the Node regression suite. |
+| `npm run check` | Run tests, rebuild the userscript, and validate its JavaScript syntax. |
+| `node --check pinboard.user.js` | Validate only the generated userscript syntax. |
+
+The build uses deterministic LF output and produces the same userscript from LF or CRLF source checkouts. It currently concatenates the legacy body with extracted modules without reformatting thousands of existing lines. More sections can be moved from `src/legacy.js` into `src/modules/` incrementally.
+
+### Live development with Violentmonkey
+
+1. Install the generated `pinboard.user.js` in Violentmonkey.
+2. Enable **Track external edits** / **Acompanhar edições externas** for the script.
+3. Start the watcher:
+
+   ```bash
+   npm run watch
+   ```
+
+4. Edit files under `src/` and save them.
+5. Wait for the terminal to print `Built pinboard.user.js`.
+6. Reload the X tab to run the new build.
+
+If external edit tracking is unavailable, run `npm run build` and reinstall/update `pinboard.user.js` manually in the userscript manager.
+
+### Release checklist
+
+1. Update `@version` in `src/metadata.txt` and keep `package.json` in sync. The README badge reads `package.json` automatically after the change is pushed.
+2. Run `npm run check`.
+3. Test the generated file in both Chromium/Brave and Firefox when changing X selectors, media handling, or fullscreen behavior.
+4. Commit both the source files and the generated `pinboard.user.js`.
+
+Additional notes:
+
 - The script uses `GM_xmlhttpRequest` for cross-origin API requests to Telegram.
-- Image quality URLs use X's `pbs.twimg.com` CDN with `name=4096x4096` parameter.
+- Image quality URLs use X's `pbs.twimg.com` CDN with `name=4096x4096`.
 
 ## Known Limitations
 

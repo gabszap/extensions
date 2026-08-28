@@ -50,12 +50,37 @@ export function renderUserscript(sources) {
   return output;
 }
 
+export function generateUserscriptMetadata(pkg) {
+  if (!pkg || typeof pkg !== 'object' || !pkg.version || typeof pkg.version !== 'string') {
+    throw new Error('package.json must contain a valid version string');
+  }
+  return [
+    '// ==UserScript==',
+    '// @name        Pinboard',
+    '// @namespace   Violentmonkey Scripts',
+    '// @match       https://x.com/*',
+    '// @grant       GM_setValue',
+    '// @grant       GM_getValue',
+    '// @grant       GM_registerMenuCommand',
+    '// @grant       GM_xmlhttpRequest',
+    '// @grant       GM_download',
+    '// @connect     api.telegram.org',
+    '// @connect     api.vxtwitter.com',
+    `// @version     ${pkg.version}`,
+    `// @author      ${pkg.author || 'gabszap'}`,
+    `// @description ${pkg.description || 'Adds an internal bookmark system and tags to X, replacing the Grok button.'}`,
+    '// ==/UserScript=='
+  ].join('\n');
+}
+
 export async function build() {
-  const [metadata, manifestSource, uiState] = await Promise.all([
-    readFile(path.join(root, 'src', 'metadata.txt'), 'utf8'),
+  const [pkgSource, manifestSource, uiState] = await Promise.all([
+    readFile(path.join(root, 'package.json'), 'utf8'),
     readFile(path.join(root, 'src', 'modules', 'manifest.json'), 'utf8'),
     readFile(path.join(root, 'src', 'modules', 'ui-state.cjs'), 'utf8')
   ]);
+  const pkg = JSON.parse(pkgSource);
+  const metadata = generateUserscriptMetadata(pkg);
   const moduleFiles = parseModuleManifest(manifestSource);
   const moduleSources = await Promise.all(moduleFiles.map((file) => readFile(path.join(root, 'src', 'modules', file), 'utf8')));
   const legacy = concatenateSourceModules(moduleSources);

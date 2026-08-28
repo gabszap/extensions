@@ -154,7 +154,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     gridPhotoHeight: 300,
     galleryTitle: 'Meus Bookmarks',
     autoTagVideos: true,
-    autoplayVideos: true,
+    autoplayVideos: false,
     shortcuts: {
       openGallery: 'ctrl+b',
       closeModal: 'escape',

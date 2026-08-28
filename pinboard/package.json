@@ -2,6 +2,8 @@
   "name": "pinboard-userscript",
   "private": true,
   "version": "2.9.0",
+  "description": "Adds an internal bookmark system and tags to X, replacing the Grok button.",
+  "author": "gabszap",
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/watch.mjs",

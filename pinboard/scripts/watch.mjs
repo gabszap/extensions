@@ -28,8 +28,12 @@ async function runBuild() {
 }
 
 await runBuild();
-console.log('Watching src/ for changes...');
+console.log('Watching src/ and package.json for changes...');
 watch(path.join(root, 'src'), { recursive: true }, () => {
+  clearTimeout(timer);
+  timer = setTimeout(runBuild, 80);
+});
+watch(path.join(root, 'package.json'), () => {
   clearTimeout(timer);
   timer = setTimeout(runBuild, 80);
 });

@@ -57,3 +57,20 @@ test('module manifest accepts ordered JavaScript modules and rejects unsafe entr
   assert.throws(() => parseModuleManifest('["routes.js", "routes.js"]'), /duplicate/);
   assert.throws(() => parseModuleManifest('["../outside.js"]'), /invalid module filename/);
 });
+
+test('generates userscript metadata dynamically from package.json version and metadata', async () => {
+  const { generateUserscriptMetadata } = await import(buildModuleUrl);
+  const metadata = generateUserscriptMetadata({
+    version: '3.1.0',
+    author: 'gabszap',
+    description: 'Custom pinboard description'
+  });
+
+  assert.ok(metadata.startsWith('// ==UserScript=='));
+  assert.ok(metadata.endsWith('// ==/UserScript=='));
+  assert.ok(metadata.includes('// @version     3.1.0'));
+  assert.ok(metadata.includes('// @author      gabszap'));
+  assert.ok(metadata.includes('// @description Custom pinboard description'));
+  assert.throws(() => generateUserscriptMetadata({}), /valid version/);
+  assert.throws(() => generateUserscriptMetadata(null), /valid version/);
+});

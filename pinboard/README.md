@@ -254,7 +254,6 @@ All data is stored via `GM_setValue`/`GM_getValue` in the userscript manager.
 ```
 pinboard/
   src/
-    metadata.txt           Violentmonkey metadata header
     modules/
       manifest.json        Explicit runtime order for all source modules
       bootstrap.js         IIFE, Babel helpers, constants, and shared state
@@ -290,7 +289,7 @@ pinboard/
     build.test.cjs         Build determinism and metadata integrity tests
     ui-state.test.cjs      Node regression tests
   pinboard.user.js         Generated single-file userscript for installation
-  package.json             Development commands
+  package.json             Development commands and dynamic userscript metadata/version
   README.md                This file
 ```
 
@@ -299,7 +298,7 @@ pinboard/
 The repository keeps maintainable source files under `src/`, but Violentmonkey still receives a normal single-file userscript:
 
 ```text
-src/metadata.txt ──────────────┐
+package.json ──────────────────┐
 src/modules/manifest.json ─────┼─ npm run build ─> pinboard.user.js ─> Violentmonkey
 src/modules/*.js + ui-state ───┘
 ```
@@ -311,7 +310,7 @@ src/modules/*.js + ui-state ───┘
 1. Install Node.js 18 or newer.
 2. Open a terminal in the `pinboard/` directory.
 3. Edit the appropriate source file:
-   - `src/metadata.txt` for the userscript header, version, grants, matches, and connected hosts.
+   - `package.json` for the userscript version (`version`), description, and author.
    - `src/modules/routes.js` for SPA navigation and delayed button injection.
    - `src/modules/floating-button.js` for the FAB and Grok positioning.
    - `src/modules/gallery.js`, `gallery-content.js`, or `video-player.js` for gallery cards and custom video controls.
@@ -357,7 +356,7 @@ If external edit tracking is unavailable, run `npm run build` and reinstall/upda
 
 ### Release checklist
 
-1. Update `@version` in `src/metadata.txt` and keep `package.json` in sync. The README badge reads `package.json` automatically after the change is pushed.
+1. Update `version` in `package.json`. The README badge and generated userscript header read `package.json` automatically on build.
 2. Run `npm run check`.
 3. Test the generated file in both Chromium/Brave and Firefox when changing X selectors, media handling, or fullscreen behavior.
 4. Commit both the source files and the generated `pinboard.user.js`.

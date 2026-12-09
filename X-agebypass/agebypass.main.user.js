@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Age Bypass for Twitter
 // @namespace    Age Bypass for Twitter
-// @version      1.1.8
+// @version      1.1.9
 // @description  Adds a reveal button (eye icon) to bypass X/Twitter age-restricted media via the fxTwitter API. Features grid layout and zoomable lightbox viewer.
 // @author       gabszap
 // @match        https://twitter.com/*
@@ -812,7 +812,15 @@
       var warning = verificationLink.parentElement;
       while (warning && warning !== tweetNode) {
         if (warning.querySelector('a[href*="/status/"], article, [role="group"]')) break;
-        if (isRestrictionMatch(warning.textContent || "")) return warning;
+        if (isRestrictionMatch(warning.textContent || "")) {
+          var backdrop = warning.parentElement;
+          if (backdrop && backdrop !== tweetNode &&
+              backdrop.querySelector(':scope > img.absolute.inset-0') &&
+              !backdrop.querySelector('a[href*="/status/"], article, [role="group"]')) {
+            return backdrop;
+          }
+          return warning;
+        }
         warning = warning.parentElement;
       }
       return null;
@@ -1252,6 +1260,7 @@
 
   function replaceWithGrid(container, mediaAll, tweetNode) {
     var count = mediaAll.length;
+    var animatedGrid = count >= 3 && mediaAll.some(isGifMediaItem);
     logVerbose("Replacing with grid layout, count:", count);
 
     container.innerHTML = "";
@@ -1353,7 +1362,7 @@
       containerRules.push("overflow:hidden");
       containerRules.push("border:1px solid rgb(47,51,54)");
       container.style.cssText = containerRules.join(";");
-      container.style.maxHeight = "320px";
+      if (!animatedGrid) container.style.maxHeight = "320px";
 
       var leftCell = makeGridImage(mediaAll, 0, true);
       leftCell.style.gridRow = "1 / -1";
@@ -1377,12 +1386,18 @@
       containerRules.push("overflow:hidden");
       containerRules.push("border:1px solid rgb(47,51,54)");
       container.style.cssText = containerRules.join(";");
-      container.style.maxHeight = "320px";
+      if (!animatedGrid) container.style.maxHeight = "320px";
 
       for (var j = 0; j < Math.min(count, 4); j++) {
         var item2 = makeGridImage(mediaAll, j, true);
         container.appendChild(item2);
       }
+    }
+
+    if (animatedGrid) {
+      container.style.width = "100%";
+      container.style.aspectRatio = "16 / 9";
+      container.style.gridTemplateRows = "repeat(2, minmax(0, 1fr))";
     }
 
     // Add subtle FX badge to indicate media was revealed by the script

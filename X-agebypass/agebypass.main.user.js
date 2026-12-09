@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Age Bypass for Twitter
 // @namespace    Age Bypass for Twitter
-// @version      1.1.3
+// @version      1.1.5
 // @description  Adds a reveal button (eye icon) to bypass X/Twitter age-restricted media via the fxTwitter API. Features grid layout and zoomable lightbox viewer.
 // @author       gabszap
 // @match        https://twitter.com/*
@@ -726,6 +726,14 @@
     return null;
   }
 
+  function findAgeVerificationLink(tweetNode) {
+    var links = tweetNode.querySelectorAll('a[href*="/i/age_verification/start?"]');
+    for (var i = 0; i < links.length; i++) {
+      if (links[i].closest("article") === tweetNode) return links[i];
+    }
+    return null;
+  }
+
   function isRestrictionMatch(text) {
     var normalized = text.replace(/\s+/g, " ").toLowerCase();
     return (
@@ -760,6 +768,8 @@
   }
 
   function hasAgeRestriction(tweetNode) {
+    if (findAgeVerificationLink(tweetNode)) return true;
+
     var restrictionText = findRestrictionText(tweetNode);
     var showBtn = findShowButton(tweetNode);
 
@@ -779,6 +789,12 @@
   }
 
   function findMediaContainer(tweetNode) {
+    var verificationLink = findAgeVerificationLink(tweetNode);
+    if (verificationLink) {
+      var preview = verificationLink.closest('div[style*="aspect-ratio"]');
+      return preview && preview.closest("article") === tweetNode ? preview : null;
+    }
+
     var btn = findShowButton(tweetNode);
     var textDiv = findRestrictionText(tweetNode);
 
@@ -984,6 +1000,12 @@
   }
 
   function findActionBar(tweetNode) {
+    var engagementButtons = tweetNode.querySelectorAll('button.x-engagement-button');
+    for (var i = 0; i < engagementButtons.length; i++) {
+      var group = engagementButtons[i].closest('[role="group"]');
+      if (group && group.closest("article") === tweetNode) return group;
+    }
+
     var moreBtn = tweetNode.querySelector('[data-testid="caret"]');
     if (moreBtn) {
       var el = moreBtn;
@@ -1021,21 +1043,21 @@
     }
 
     var allDivs = tweetNode.querySelectorAll("div");
-    for (var i = 0; i < allDivs.length; i++) {
-      var cn = allDivs[i].className || "";
+    for (var j = 0; j < allDivs.length; j++) {
+      var cn = allDivs[j].className || "";
       if (cn.indexOf("r-1kkk96v") !== -1) {
-        var flexRow = allDivs[i].querySelector('[class*="r-1cmwbt1"]');
+        var flexRow = allDivs[j].querySelector('[class*="r-1cmwbt1"]');
         if (flexRow) {
           logVerbose("Action bar found via r-1kkk96v/r-1cmwbt1");
           return flexRow;
         }
-        var firstChild = allDivs[i].firstElementChild;
+        var firstChild = allDivs[j].firstElementChild;
         if (firstChild) {
           logVerbose("Action bar found via r-1kkk96v/first-child");
           return firstChild;
         }
         logVerbose("Action bar found via r-1kkk96v/self");
-        return allDivs[i];
+        return allDivs[j];
       }
     }
 
@@ -1056,8 +1078,10 @@
     if (existing) return existing;
 
     var btn = document.createElement("button");
+    btn.type = "button";
     btn.className = "fx-reveal-btn";
     btn.title = "Reveal image";
+    btn.setAttribute("aria-label", btn.title);
 
     btn.innerHTML = [
       '<svg viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block">',
@@ -1076,6 +1100,7 @@
       "border-radius:9999px",
       "width:34px",
       "height:34px",
+      "flex-shrink:0",
       "padding:0",
       "margin:0",
       "cursor:pointer",
@@ -1178,6 +1203,8 @@
 
     // Mark this container as FX-revealed
     container.setAttribute("data-fx-revealed", "1");
+    // The new X preview draws its frame across the container with ::after.
+    container.classList.remove("after:border", "after:border-normal");
 
     var containerRules = [
       "background:none",
@@ -1969,19 +1996,28 @@
   }
 
   var observer = new MutationObserver(function (mutations) {
+    var articles = new Set();
     for (var m = 0; m < mutations.length; m++) {
-      var nodes = mutations[m].addedNodes;
+      var mutation = mutations[m];
+      var nodes = mutation.addedNodes;
+      if (!nodes.length) continue;
+
+      var parentArticle = mutation.target.closest("article");
+      if (parentArticle) articles.add(parentArticle);
+
       for (var n = 0; n < nodes.length; n++) {
         var node = nodes[n];
         if (node.nodeType !== 1) continue;
-        if (node.matches && node.matches("article")) {
-          processTweet(node);
-        } else if (node.querySelector) {
-          var article = node.querySelector("article");
-          if (article) processTweet(article);
+        if (node.matches("article")) articles.add(node);
+        var nestedArticles = node.querySelectorAll("article");
+        for (var a = 0; a < nestedArticles.length; a++) {
+          articles.add(nestedArticles[a]);
         }
       }
     }
+    articles.forEach(function (article) {
+      if (article.isConnected) processTweet(article);
+    });
   });
 
   observer.observe(document.body, { childList: true, subtree: true });

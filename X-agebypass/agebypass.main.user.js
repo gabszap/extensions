@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Age Bypass for Twitter
 // @namespace    Age Bypass for Twitter
-// @version      1.1.9
+// @version      1.1.10
 // @description  Adds a reveal button (eye icon) to bypass X/Twitter age-restricted media via the fxTwitter API. Features grid layout and zoomable lightbox viewer.
 // @author       gabszap
 // @match        https://twitter.com/*
@@ -1267,8 +1267,8 @@
 
     // Mark this container as FX-revealed
     container.setAttribute("data-fx-revealed", "1");
-    // The new X preview draws its frame across the container with ::after.
-    container.classList.remove("after:border", "after:border-normal");
+    // Remove the native preview frame and the warning's inset padding.
+    container.classList.remove("after:border", "after:border-normal", "p-6");
 
     var containerRules = [
       "background:none",

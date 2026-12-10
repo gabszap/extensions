@@ -132,9 +132,7 @@
       var hasMerged = !!b.mergedImageUrl;
       var numImgs = hasMerged ? 1 : b.images ? b.images.length : 1;
       var originalNumImgs = b.images ? b.images.length : 0;
-      var hasVideoMedia = !!(b.images && b.images.some(function (url) {
-        return (url || '').toLowerCase().includes('.mp4');
-      }));
+      var hasVideoMedia = !!(b.images && b.images.some(isVideoPlaybackUrl));
       imgContainer.style = "display: grid; grid-template-columns: ".concat(numImgs > 1 ? '1fr 1fr' : '1fr', "; gap: 2px; background: #000; cursor: pointer; height: ").concat(gridHeight, "px; position: relative;");
       imgContainer.title = numImgs > 1 ? 'Clique para ver todas as imagens' : 'Clique para abrir imagem';
       imgContainer.onclick = function (event) {
@@ -160,7 +158,7 @@
         }
       }
       displayImages.forEach(function (src, idx) {
-        var isVideo = (src || '').toLowerCase().includes('.mp4');
+        var isVideo = isVideoPlaybackUrl(src);
         var img = document.createElement(isVideo && !hasMerged ? 'video' : 'img');
         if (isVideo && !hasMerged) {
           img.controls = false;

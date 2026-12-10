@@ -288,7 +288,7 @@
       bookmarkButton.title = 'Salvar/Remover Bookmark Interno';
       bookmarkButton.addEventListener('click', /*#__PURE__*/function () {
         var _ref3 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(e) {
-          var allImgElements, hasVideos, images, lightboxImg, src, primaryUrl, urlObj, vxUrl, vxResponse, data, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
+          var media, images, urlObj, vxUrl, vxResponse, data, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
           return _regenerator().w(function (_context3) {
             while (1) switch (_context3.p = _context3.n) {
               case 0:
@@ -300,42 +300,9 @@
                 }
                 return _context3.a(2);
               case 1:
-                allImgElements = getActionMediaElements(article);
-                hasVideos = false;
-                images = Array.from(allImgElements).map(function (el) {
-                  var src = el.tagName.toLowerCase() === 'video' ? el.poster : el.src;
-                  if (el.tagName.toLowerCase() === 'video') hasVideos = true;
-                  if (!src) return '';
-                  if (src.includes('video_thumb') || src.includes('ext_tw_video_thumb') || src.includes('tweet_video_thumb')) hasVideos = true;
-                  // Criar URL com 4096x4096 (máxima qualidade)
-                  if (el.tagName.toLowerCase() === 'img') {
-                    if (src.includes('name=')) {
-                      return src.replace(/name=[^&]+/, 'name=4096x4096');
-                    } else if (src.includes('?')) {
-                      return src + '&name=4096x4096';
-                    }
-                  }
-                  return src;
-                }).filter(Boolean); // Fallback: Se não encontrou imagens no article, tentar buscar do lightbox
-                if (images.length === 0) {
-                  // Lightbox do Twitter geralmente tem a imagem em um layer separado
-                  lightboxImg = getLightboxMediaElement();
-                  if (lightboxImg) {
-                    src = lightboxImg.tagName.toLowerCase() === 'video' ? lightboxImg.poster : lightboxImg.src;
-                    if (lightboxImg.tagName.toLowerCase() === 'video') hasVideos = true;
-                    if (src && (src.includes('video_thumb') || src.includes('ext_tw_video_thumb'))) hasVideos = true;
-                    primaryUrl = src;
-                    if (lightboxImg.tagName.toLowerCase() === 'img') {
-                      if (src.includes('name=')) {
-                        primaryUrl = src.replace(/name=[^&]+/, 'name=4096x4096');
-                      } else if (src.includes('?')) {
-                        primaryUrl = src + '&name=4096x4096';
-                      }
-                    }
-                    if (primaryUrl) images.push(primaryUrl);
-                  }
-                }
-                if (!hasVideos) {
+                media = getBookmarkMedia(getActionMediaElements(article));
+                images = media.images;
+                if (!media.needsVideoLookup || isBookmarked(postUrl)) {
                   _context3.n = 5;
                   break;
                 }
@@ -362,10 +329,12 @@
                 if (vxResponse) {
                   data = JSON.parse(vxResponse);
                   if (data && data.media_extended && data.media_extended.length > 0) {
-                    // Substituir completamente o array pelo que a API encontrou (que possui os links originais dos vídeos e fotos corretos do post principal)
-                    images = data.media_extended.map(function (m) {
+                    resolvedMedia = data.media_extended.map(function (m) {
                       return m.url;
+                    }).filter(function (url) {
+                      return url && !/video_thumb/i.test(url);
                     });
+                    if (resolvedMedia.some(isVideoPlaybackUrl)) images = resolvedMedia;
                   } else {
                     showBookmarkToast('Aviso: API não retornou a mídia', false);
                   }
@@ -381,6 +350,10 @@
                 console.error('[pinboard] Erro ao buscar vídeo da API vxtwitter:', _t2);
                 showBookmarkToast('Falha ao obter vídeo', false);
               case 5:
+                if (media.needsVideoLookup && !images.some(isVideoPlaybackUrl) && !isBookmarked(postUrl)) {
+                  showBookmarkToast('Não foi possível obter o vídeo deste post.');
+                  return _context3.a(2);
+                }
                 if (!(images.length === 0 && !isBookmarked(postUrl))) {
                   _context3.n = 6;
                   break;

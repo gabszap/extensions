@@ -25,6 +25,26 @@
     if (src.indexOf('tweet_video_thumb') > -1) return true;
     return false;
   }
+  function isVideoPlaybackUrl(src) {
+    return /^https?:\/\//i.test(src || '') && /\.(mp4|webm|mov)(?:[?#]|$)/i.test(src);
+  }
+  function getBookmarkMedia(elements) {
+    var needsVideoLookup = false;
+    var images = Array.from(elements).map(function (element) {
+      if (element.tagName.toLowerCase() === 'video') {
+        var source = element.querySelector('source[src]');
+        var url = [element.currentSrc, element.src, source && source.src].find(isVideoPlaybackUrl);
+        if (!url) needsVideoLookup = true;
+        return url;
+      }
+      if (/video_thumb/i.test(element.src)) {
+        needsVideoLookup = true;
+        return '';
+      }
+      return formatTwitterUrl(element.src);
+    }).filter(Boolean);
+    return { images: images, needsVideoLookup: needsVideoLookup };
+  }
   function isWithinQuotedPost(article, element) {
     if (!article || !element) return false;
     var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
@@ -41,7 +61,8 @@
     var candidates = article.querySelectorAll(
       '[data-testid="tweetPhoto"] img, [data-testid="videoComponent"] video, [data-testid="videoComponent"] img, ' +
       '[data-testid="videoPlayer"] video, [data-testid="videoPlayer"] img, ' +
-      'img[src*="pbs.twimg.com/media/"], video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"]'
+      'img[src*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/"][src*="video_thumb"], ' +
+      'video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"], video:has(source[src*="video.twimg.com"])'
     );
     candidates.forEach(function (element) {
       var tagName = element.tagName.toLowerCase();

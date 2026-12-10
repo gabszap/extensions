@@ -9,7 +9,7 @@
 // @grant       GM_download
 // @connect     api.telegram.org
 // @connect     api.vxtwitter.com
-// @version     2.9.4
+// @version     2.9.5
 // @author      gabszap
 // @description Adds an internal bookmark system and tags to X, replacing the Grok button.
 // ==/UserScript==
@@ -419,6 +419,26 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     if (src.indexOf('tweet_video_thumb') > -1) return true;
     return false;
   }
+  function isVideoPlaybackUrl(src) {
+    return /^https?:\/\//i.test(src || '') && /\.(mp4|webm|mov)(?:[?#]|$)/i.test(src);
+  }
+  function getBookmarkMedia(elements) {
+    var needsVideoLookup = false;
+    var images = Array.from(elements).map(function (element) {
+      if (element.tagName.toLowerCase() === 'video') {
+        var source = element.querySelector('source[src]');
+        var url = [element.currentSrc, element.src, source && source.src].find(isVideoPlaybackUrl);
+        if (!url) needsVideoLookup = true;
+        return url;
+      }
+      if (/video_thumb/i.test(element.src)) {
+        needsVideoLookup = true;
+        return '';
+      }
+      return formatTwitterUrl(element.src);
+    }).filter(Boolean);
+    return { images: images, needsVideoLookup: needsVideoLookup };
+  }
   function isWithinQuotedPost(article, element) {
     if (!article || !element) return false;
     var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
@@ -435,7 +455,8 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     var candidates = article.querySelectorAll(
       '[data-testid="tweetPhoto"] img, [data-testid="videoComponent"] video, [data-testid="videoComponent"] img, ' +
       '[data-testid="videoPlayer"] video, [data-testid="videoPlayer"] img, ' +
-      'img[src*="pbs.twimg.com/media/"], video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"]'
+      'img[src*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/"][src*="video_thumb"], ' +
+      'video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"], video:has(source[src*="video.twimg.com"])'
     );
     candidates.forEach(function (element) {
       var tagName = element.tagName.toLowerCase();
@@ -4958,7 +4979,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       bookmarkButton.title = 'Salvar/Remover Bookmark Interno';
       bookmarkButton.addEventListener('click', /*#__PURE__*/function () {
         var _ref3 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(e) {
-          var allImgElements, hasVideos, images, lightboxImg, src, primaryUrl, urlObj, vxUrl, vxResponse, data, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
+          var media, images, urlObj, vxUrl, vxResponse, data, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
           return _regenerator().w(function (_context3) {
             while (1) switch (_context3.p = _context3.n) {
               case 0:
@@ -4970,42 +4991,9 @@ var STORAGE_KEY = 'x_internal_bookmarks';
                 }
                 return _context3.a(2);
               case 1:
-                allImgElements = getActionMediaElements(article);
-                hasVideos = false;
-                images = Array.from(allImgElements).map(function (el) {
-                  var src = el.tagName.toLowerCase() === 'video' ? el.poster : el.src;
-                  if (el.tagName.toLowerCase() === 'video') hasVideos = true;
-                  if (!src) return '';
-                  if (src.includes('video_thumb') || src.includes('ext_tw_video_thumb') || src.includes('tweet_video_thumb')) hasVideos = true;
-                  // Criar URL com 4096x4096 (máxima qualidade)
-                  if (el.tagName.toLowerCase() === 'img') {
-                    if (src.includes('name=')) {
-                      return src.replace(/name=[^&]+/, 'name=4096x4096');
-                    } else if (src.includes('?')) {
-                      return src + '&name=4096x4096';
-                    }
-                  }
-                  return src;
-                }).filter(Boolean); // Fallback: Se não encontrou imagens no article, tentar buscar do lightbox
-                if (images.length === 0) {
-                  // Lightbox do Twitter geralmente tem a imagem em um layer separado
-                  lightboxImg = getLightboxMediaElement();
-                  if (lightboxImg) {
-                    src = lightboxImg.tagName.toLowerCase() === 'video' ? lightboxImg.poster : lightboxImg.src;
-                    if (lightboxImg.tagName.toLowerCase() === 'video') hasVideos = true;
-                    if (src && (src.includes('video_thumb') || src.includes('ext_tw_video_thumb'))) hasVideos = true;
-                    primaryUrl = src;
-                    if (lightboxImg.tagName.toLowerCase() === 'img') {
-                      if (src.includes('name=')) {
-                        primaryUrl = src.replace(/name=[^&]+/, 'name=4096x4096');
-                      } else if (src.includes('?')) {
-                        primaryUrl = src + '&name=4096x4096';
-                      }
-                    }
-                    if (primaryUrl) images.push(primaryUrl);
-                  }
-                }
-                if (!hasVideos) {
+                media = getBookmarkMedia(getActionMediaElements(article));
+                images = media.images;
+                if (!media.needsVideoLookup || isBookmarked(postUrl)) {
                   _context3.n = 5;
                   break;
                 }
@@ -5032,10 +5020,12 @@ var STORAGE_KEY = 'x_internal_bookmarks';
                 if (vxResponse) {
                   data = JSON.parse(vxResponse);
                   if (data && data.media_extended && data.media_extended.length > 0) {
-                    // Substituir completamente o array pelo que a API encontrou (que possui os links originais dos vídeos e fotos corretos do post principal)
-                    images = data.media_extended.map(function (m) {
+                    resolvedMedia = data.media_extended.map(function (m) {
                       return m.url;
+                    }).filter(function (url) {
+                      return url && !/video_thumb/i.test(url);
                     });
+                    if (resolvedMedia.some(isVideoPlaybackUrl)) images = resolvedMedia;
                   } else {
                     showBookmarkToast('Aviso: API não retornou a mídia', false);
                   }
@@ -5051,6 +5041,10 @@ var STORAGE_KEY = 'x_internal_bookmarks';
                 console.error('[pinboard] Erro ao buscar vídeo da API vxtwitter:', _t2);
                 showBookmarkToast('Falha ao obter vídeo', false);
               case 5:
+                if (media.needsVideoLookup && !images.some(isVideoPlaybackUrl) && !isBookmarked(postUrl)) {
+                  showBookmarkToast('Não foi possível obter o vídeo deste post.');
+                  return _context3.a(2);
+                }
                 if (!(images.length === 0 && !isBookmarked(postUrl))) {
                   _context3.n = 6;
                   break;
@@ -6594,9 +6588,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var hasMerged = !!b.mergedImageUrl;
       var numImgs = hasMerged ? 1 : b.images ? b.images.length : 1;
       var originalNumImgs = b.images ? b.images.length : 0;
-      var hasVideoMedia = !!(b.images && b.images.some(function (url) {
-        return (url || '').toLowerCase().includes('.mp4');
-      }));
+      var hasVideoMedia = !!(b.images && b.images.some(isVideoPlaybackUrl));
       imgContainer.style = "display: grid; grid-template-columns: ".concat(numImgs > 1 ? '1fr 1fr' : '1fr', "; gap: 2px; background: #000; cursor: pointer; height: ").concat(gridHeight, "px; position: relative;");
       imgContainer.title = numImgs > 1 ? 'Clique para ver todas as imagens' : 'Clique para abrir imagem';
       imgContainer.onclick = function (event) {
@@ -6622,7 +6614,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         }
       }
       displayImages.forEach(function (src, idx) {
-        var isVideo = (src || '').toLowerCase().includes('.mp4');
+        var isVideo = isVideoPlaybackUrl(src);
         var img = document.createElement(isVideo && !hasMerged ? 'video' : 'img');
         if (isVideo && !hasMerged) {
           img.controls = false;

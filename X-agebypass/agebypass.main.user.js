@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Age Bypass for Twitter
 // @namespace    Age Bypass for Twitter
-// @version      1.1.10
+// @version      1.1.3
 // @description  Adds a reveal button (eye icon) to bypass X/Twitter age-restricted media via the fxTwitter API. Features grid layout and zoomable lightbox viewer.
 // @author       gabszap
 // @match        https://twitter.com/*

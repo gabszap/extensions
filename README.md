@@ -24,7 +24,7 @@ Implements a full local bookmark system. Features quick post-level tagging, a ga
 
 ### [Age Bypass for Twitter](./X-agebypass/)
 
-![Version](https://img.shields.io/badge/version-1.1.2-2ea44f)
+![Version](https://img.shields.io/badge/version-1.1.3-2ea44f)
 ![Platform](https://img.shields.io/badge/platform-X%20%2F%20Twitter-000000)
 
 Displays age-restricted media on X/Twitter without age verification, using fxTwitter API to fetch images and videos.

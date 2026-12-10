@@ -121,9 +121,3 @@
     document.body.style.overflow = '';
     closePinboardModalArtifacts();
   }
-  function clearPinboardPhotoRouteChecks() {
-    var checkedArticles = document.querySelectorAll('article[data-pinboard-photo-route-checked]');
-    checkedArticles.forEach(function (article) {
-      article.removeAttribute('data-pinboard-photo-route-checked');
-    });
-  }

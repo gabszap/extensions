@@ -23,7 +23,6 @@
     function handleRouteMaybeChanged() {
       if (window.location.href === lastUrl) return;
       lastUrl = window.location.href;
-      clearPinboardPhotoRouteChecks();
       handlePinboardRouteChanged();
     }
     function wrapHistoryMethod(methodName) {

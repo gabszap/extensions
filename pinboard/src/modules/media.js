@@ -31,16 +31,23 @@
     if (quotedArea && quotedArea.contains(element)) return true;
     var condensedMedia = article.querySelector('[data-testid="testCondensedMedia"]');
     if (condensedMedia && condensedMedia.contains(element)) return true;
+    var linkedCard = element.closest('[role="link"]');
+    if (linkedCard && article.contains(linkedCard) && linkedCard.querySelector('time, a[href*="/status/"]')) return true;
     return false;
   }
   function getSaveableMediaElements(article) {
     var mediaElements = [];
     if (!article) return mediaElements;
-    var candidates = article.querySelectorAll('div[data-testid="tweetPhoto"] img, div[data-testid="videoComponent"] video, div[data-testid="videoComponent"] img, div[data-testid="videoPlayer"] video, div[data-testid="videoPlayer"] img');
+    var candidates = article.querySelectorAll(
+      '[data-testid="tweetPhoto"] img, [data-testid="videoComponent"] video, [data-testid="videoComponent"] img, ' +
+      '[data-testid="videoPlayer"] video, [data-testid="videoPlayer"] img, ' +
+      'img[src*="pbs.twimg.com/media/"], video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"]'
+    );
     candidates.forEach(function (element) {
       var tagName = element.tagName.toLowerCase();
       var src = tagName === 'video' ? element.poster || element.src : element.src;
-      if (isWithinQuotedPost(article, element)) return;
+      if (element.closest('article') !== article || isWithinQuotedPost(article, element)) return;
+      if (element.parentElement.querySelector('a[href*="/i/age_verification/start?"]')) return;
       if (tagName === 'video') {
         mediaElements.push(element);
         return;
@@ -55,15 +62,16 @@
   }
   function getArticleStatusUrl(article) {
     if (!article) return '';
-    var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
-    var allTimeElements = article.querySelectorAll('time');
-    for (var i = 0; i < allTimeElements.length; i++) {
-      var timeEl = allTimeElements[i];
-      var link = timeEl.parentElement;
-      if (quotedArea && quotedArea.contains(timeEl)) continue;
-      if (link && link.getAttribute('href')) return normalizeStatusUrl('https://x.com' + link.getAttribute('href'));
+    var links = article.querySelectorAll('a[href*="/status/"]');
+    var permalink = '';
+    for (var i = 0; i < links.length; i++) {
+      var link = links[i];
+      if (link.closest('article') !== article || isWithinQuotedPost(article, link)) continue;
+      if (!isStatusOrMediaPath(link.pathname)) continue;
+      if (link.querySelector('time')) return normalizeStatusUrl(link.href);
+      if (!permalink) permalink = normalizeStatusUrl(link.href);
     }
-    return '';
+    return permalink;
   }
   function getCurrentStatusUrl() {
     if (!isStatusOrMediaPath(window.location.pathname)) return '';

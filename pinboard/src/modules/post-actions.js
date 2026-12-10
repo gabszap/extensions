@@ -1,85 +1,54 @@
   // ==================== UI INJECTION ====================
-  function injectButtons() {
-    var injectedButtons = document.querySelectorAll('button[data-pinboard-injected="true"]');
-    injectedButtons.forEach(function (button) {
-      var article = button.closest('article');
-      var existingDownloadBtn;
-      if (!article) return;
-      existingDownloadBtn = article.querySelector('button[data-pinboard-download-injected="true"]');
-      if (hasSaveableMedia(article)) {
-        button.style.display = '';
-        if (existingDownloadBtn) existingDownloadBtn.style.display = '';
-        return;
-      }
-      if (existingDownloadBtn) existingDownloadBtn.style.display = 'none';
-      button.style.display = 'none';
+  var PINBOARD_GROK_SELECTOR =
+    'button[aria-label*="Grok" i], button[aria-label="Explique este post" i], button[aria-label="Explain this post" i]';
+
+  function clonePostActionButton(button) {
+    var clone = button.cloneNode(true);
+    ['id', 'data-slot', 'data-base-ui-tooltip-trigger', 'aria-describedby', 'aria-expanded'].forEach(function (attr) {
+      clone.removeAttribute(attr);
     });
-    var grokButtons = document.querySelectorAll('article button[aria-label*="Grok" i]:not([data-pinboard-injected]), article:not([data-pinboard-photo-route-checked])');
-    grokButtons.forEach(function (button) {
-      var _article$querySelecto, _downloadBtn$querySel;
-      var article = button.closest('article');
-      var isPhotoRouteArticle = button.tagName && button.tagName.toLowerCase() === 'article';
-      if (isPhotoRouteArticle) {
-        if (!/\/(photo|video)\/\d+\/?$/.test(window.location.pathname || '')) return;
-        article = button;
-        if (article.querySelector('button[data-pinboard-injected="true"]')) {
-          article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
+    clone.querySelectorAll('[id]').forEach(function (element) {
+      element.removeAttribute('id');
+    });
+    return clone;
+  }
+
+  function injectButtons() {
+    document.querySelectorAll('article').forEach(function (article) {
+      var _downloadBtn$querySel;
+      var button = Array.from(article.querySelectorAll(PINBOARD_GROK_SELECTOR)).find(function (candidate) {
+        return candidate.closest('article') === article && !isWithinQuotedPost(article, candidate);
+      });
+      var actions = Array.from(article.querySelectorAll(
+        '[data-pinboard-injected], [data-pinboard-download-injected], [data-pinboard-quick-tag-injected]'
+      )).filter(function (action) {
+        return action.closest('article') === article;
+      });
+
+      if (!button && !actions.length) return;
+      var hasMedia = hasSaveableMedia(article);
+      if (actions.length) {
+        actions.forEach(function (action) {
+          action.style.display = hasMedia ? '' : 'none';
+        });
+        if (button) {
+          if (hasMedia) button.style.setProperty('display', 'none', 'important');
+          else button.style.removeProperty('display');
         }
-        button = article.querySelector('button[aria-label*="Grok" i]:not([data-pinboard-injected])');
-        if (!button) {
-          if (!hasSaveableMedia(article)) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
-        }
-      }
-      if (!article) {
-        button.setAttribute('data-pinboard-injected', 'true');
         return;
       }
-      if (article.querySelector('button[data-pinboard-injected="true"]')) return;
-      if (!hasSaveableMedia(article)) return;
-      if (isPhotoRouteArticle) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-      var quotedArea = article.querySelector('[data-testid="quotedTweet"]') || ((_article$querySelecto = article.querySelector('[data-testid="testCondensedMedia"]')) === null || _article$querySelecto === void 0 ? void 0 : _article$querySelecto.closest('[role="link"]'));
-      var postUrlElement = null;
-      var postDate = null;
-      var allTimeElements = article.querySelectorAll('time');
-      var _iterator = _createForOfIteratorHelper(allTimeElements),
-        _step;
-      try {
-        for (_iterator.s(); !(_step = _iterator.n()).done;) {
-          var timeEl = _step.value;
-          var link = timeEl.parentElement;
-          if (quotedArea && quotedArea.contains(timeEl)) continue;
-          if (link && link.getAttribute('href')) {
-            postUrlElement = link;
-            postDate = timeEl.getAttribute('datetime');
-            break;
-          }
-        }
-      } catch (err) {
-        _iterator.e(err);
-      } finally {
-        _iterator.f();
-      }
-      var postUrl = null;
-      if (postUrlElement && postUrlElement.getAttribute('href')) {
-        postUrl = normalizeStatusUrl("https://x.com".concat(postUrlElement.getAttribute('href')));
-      } else {
-        var currentUrl = window.location.href;
-        if (isStatusOrMediaPath(window.location.pathname)) {
-          postUrl = normalizeStatusUrl(currentUrl);
-        }
-      }
+      if (!hasMedia) return;
+
+      var postUrl = getArticleStatusUrl(article) || getCurrentStatusUrl();
+      if (!postUrl) return;
 
       // Criar botão de download rápido
-      var downloadBtn = button.cloneNode(true);
-      downloadBtn.removeAttribute('data-pinboard-injected');
+      var downloadBtn = clonePostActionButton(button);
       downloadBtn.setAttribute('data-pinboard-download-injected', 'true');
       downloadBtn.setAttribute('aria-label', 'Download Direto');
       downloadBtn.title = 'Download';
       downloadBtn.style.marginRight = IN_POST_ACTION_BUTTON_GAP;
       applyInPostActionButtonSize(downloadBtn);
-      button.style.marginLeft = '0';
       var downloadIconContainer = (_downloadBtn$querySel = downloadBtn.querySelector('svg')) === null || _downloadBtn$querySel === void 0 ? void 0 : _downloadBtn$querySel.parentElement;
       if (downloadIconContainer) {
         downloadIconContainer.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"vertical-align: middle;\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/></svg>";
@@ -236,8 +205,7 @@
           return _ref2.apply(this, arguments);
         };
       }());
-      var quickTagBtn = button.cloneNode(true);
-      quickTagBtn.removeAttribute('data-pinboard-injected');
+      var quickTagBtn = clonePostActionButton(button);
       quickTagBtn.setAttribute('data-pinboard-quick-tag-injected', 'true');
       quickTagBtn.setAttribute('data-pinboard-post-url', postUrl || '');
       quickTagBtn.setAttribute('aria-label', 'Editar Tags do Bookmark');
@@ -268,9 +236,12 @@
         });
       });
       if (!button.parentNode) return;
-      var bookmarkButton = button;
+      var bookmarkButton = clonePostActionButton(button);
+      bookmarkButton.style.marginLeft = '0';
       button.parentNode.insertBefore(downloadBtn, button);
       button.parentNode.insertBefore(quickTagBtn, button);
+      button.parentNode.insertBefore(bookmarkButton, button);
+      button.style.setProperty('display', 'none', 'important');
       setQuickTagButtonVisualState(quickTagBtn, postUrl, false);
       bookmarkButton.setAttribute('data-pinboard-injected', 'true');
       applyInPostActionButtonSize(bookmarkButton);

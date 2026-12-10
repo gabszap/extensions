@@ -9,7 +9,7 @@
 // @grant       GM_download
 // @connect     api.telegram.org
 // @connect     api.vxtwitter.com
-// @version     2.9.0
+// @version     2.9.1
 // @author      gabszap
 // @description Adds an internal bookmark system and tags to X, replacing the Grok button.
 // ==/UserScript==
@@ -425,16 +425,23 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     if (quotedArea && quotedArea.contains(element)) return true;
     var condensedMedia = article.querySelector('[data-testid="testCondensedMedia"]');
     if (condensedMedia && condensedMedia.contains(element)) return true;
+    var linkedCard = element.closest('[role="link"]');
+    if (linkedCard && article.contains(linkedCard) && linkedCard.querySelector('time, a[href*="/status/"]')) return true;
     return false;
   }
   function getSaveableMediaElements(article) {
     var mediaElements = [];
     if (!article) return mediaElements;
-    var candidates = article.querySelectorAll('div[data-testid="tweetPhoto"] img, div[data-testid="videoComponent"] video, div[data-testid="videoComponent"] img, div[data-testid="videoPlayer"] video, div[data-testid="videoPlayer"] img');
+    var candidates = article.querySelectorAll(
+      '[data-testid="tweetPhoto"] img, [data-testid="videoComponent"] video, [data-testid="videoComponent"] img, ' +
+      '[data-testid="videoPlayer"] video, [data-testid="videoPlayer"] img, ' +
+      'img[src*="pbs.twimg.com/media/"], video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"]'
+    );
     candidates.forEach(function (element) {
       var tagName = element.tagName.toLowerCase();
       var src = tagName === 'video' ? element.poster || element.src : element.src;
-      if (isWithinQuotedPost(article, element)) return;
+      if (element.closest('article') !== article || isWithinQuotedPost(article, element)) return;
+      if (element.parentElement.querySelector('a[href*="/i/age_verification/start?"]')) return;
       if (tagName === 'video') {
         mediaElements.push(element);
         return;
@@ -449,15 +456,16 @@ var STORAGE_KEY = 'x_internal_bookmarks';
   }
   function getArticleStatusUrl(article) {
     if (!article) return '';
-    var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
-    var allTimeElements = article.querySelectorAll('time');
-    for (var i = 0; i < allTimeElements.length; i++) {
-      var timeEl = allTimeElements[i];
-      var link = timeEl.parentElement;
-      if (quotedArea && quotedArea.contains(timeEl)) continue;
-      if (link && link.getAttribute('href')) return normalizeStatusUrl('https://x.com' + link.getAttribute('href'));
+    var links = article.querySelectorAll('a[href*="/status/"]');
+    var permalink = '';
+    for (var i = 0; i < links.length; i++) {
+      var link = links[i];
+      if (link.closest('article') !== article || isWithinQuotedPost(article, link)) continue;
+      if (!isStatusOrMediaPath(link.pathname)) continue;
+      if (link.querySelector('time')) return normalizeStatusUrl(link.href);
+      if (!permalink) permalink = normalizeStatusUrl(link.href);
     }
-    return '';
+    return permalink;
   }
   function getCurrentStatusUrl() {
     if (!isStatusOrMediaPath(window.location.pathname)) return '';
@@ -514,7 +522,6 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     function handleRouteMaybeChanged() {
       if (window.location.href === lastUrl) return;
       lastUrl = window.location.href;
-      clearPinboardPhotoRouteChecks();
       handlePinboardRouteChanged();
     }
     function wrapHistoryMethod(methodName) {
@@ -654,12 +661,6 @@ var STORAGE_KEY = 'x_internal_bookmarks';
   function closePinboardGallery() {
     document.body.style.overflow = '';
     closePinboardModalArtifacts();
-  }
-  function clearPinboardPhotoRouteChecks() {
-    var checkedArticles = document.querySelectorAll('article[data-pinboard-photo-route-checked]');
-    checkedArticles.forEach(function (article) {
-      article.removeAttribute('data-pinboard-photo-route-checked');
-    });
   }
   function getHeaderValue(rawHeaders, headerName) {
     if (!rawHeaders) return '';
@@ -4665,87 +4666,56 @@ var STORAGE_KEY = 'x_internal_bookmarks';
   }
 
   // ==================== UI INJECTION ====================
-  function injectButtons() {
-    var injectedButtons = document.querySelectorAll('button[data-pinboard-injected="true"]');
-    injectedButtons.forEach(function (button) {
-      var article = button.closest('article');
-      var existingDownloadBtn;
-      if (!article) return;
-      existingDownloadBtn = article.querySelector('button[data-pinboard-download-injected="true"]');
-      if (hasSaveableMedia(article)) {
-        button.style.display = '';
-        if (existingDownloadBtn) existingDownloadBtn.style.display = '';
-        return;
-      }
-      if (existingDownloadBtn) existingDownloadBtn.style.display = 'none';
-      button.style.display = 'none';
+  var PINBOARD_GROK_SELECTOR =
+    'button[aria-label*="Grok" i], button[aria-label="Explique este post" i], button[aria-label="Explain this post" i]';
+
+  function clonePostActionButton(button) {
+    var clone = button.cloneNode(true);
+    ['id', 'data-slot', 'data-base-ui-tooltip-trigger', 'aria-describedby', 'aria-expanded'].forEach(function (attr) {
+      clone.removeAttribute(attr);
     });
-    var grokButtons = document.querySelectorAll('article button[aria-label*="Grok" i]:not([data-pinboard-injected]), article:not([data-pinboard-photo-route-checked])');
-    grokButtons.forEach(function (button) {
-      var _article$querySelecto, _downloadBtn$querySel;
-      var article = button.closest('article');
-      var isPhotoRouteArticle = button.tagName && button.tagName.toLowerCase() === 'article';
-      if (isPhotoRouteArticle) {
-        if (!/\/(photo|video)\/\d+\/?$/.test(window.location.pathname || '')) return;
-        article = button;
-        if (article.querySelector('button[data-pinboard-injected="true"]')) {
-          article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
+    clone.querySelectorAll('[id]').forEach(function (element) {
+      element.removeAttribute('id');
+    });
+    return clone;
+  }
+
+  function injectButtons() {
+    document.querySelectorAll('article').forEach(function (article) {
+      var _downloadBtn$querySel;
+      var button = Array.from(article.querySelectorAll(PINBOARD_GROK_SELECTOR)).find(function (candidate) {
+        return candidate.closest('article') === article && !isWithinQuotedPost(article, candidate);
+      });
+      var actions = Array.from(article.querySelectorAll(
+        '[data-pinboard-injected], [data-pinboard-download-injected], [data-pinboard-quick-tag-injected]'
+      )).filter(function (action) {
+        return action.closest('article') === article;
+      });
+
+      if (!button && !actions.length) return;
+      var hasMedia = hasSaveableMedia(article);
+      if (actions.length) {
+        actions.forEach(function (action) {
+          action.style.display = hasMedia ? '' : 'none';
+        });
+        if (button) {
+          if (hasMedia) button.style.setProperty('display', 'none', 'important');
+          else button.style.removeProperty('display');
         }
-        button = article.querySelector('button[aria-label*="Grok" i]:not([data-pinboard-injected])');
-        if (!button) {
-          if (!hasSaveableMedia(article)) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
-        }
-      }
-      if (!article) {
-        button.setAttribute('data-pinboard-injected', 'true');
         return;
       }
-      if (article.querySelector('button[data-pinboard-injected="true"]')) return;
-      if (!hasSaveableMedia(article)) return;
-      if (isPhotoRouteArticle) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-      var quotedArea = article.querySelector('[data-testid="quotedTweet"]') || ((_article$querySelecto = article.querySelector('[data-testid="testCondensedMedia"]')) === null || _article$querySelecto === void 0 ? void 0 : _article$querySelecto.closest('[role="link"]'));
-      var postUrlElement = null;
-      var postDate = null;
-      var allTimeElements = article.querySelectorAll('time');
-      var _iterator = _createForOfIteratorHelper(allTimeElements),
-        _step;
-      try {
-        for (_iterator.s(); !(_step = _iterator.n()).done;) {
-          var timeEl = _step.value;
-          var link = timeEl.parentElement;
-          if (quotedArea && quotedArea.contains(timeEl)) continue;
-          if (link && link.getAttribute('href')) {
-            postUrlElement = link;
-            postDate = timeEl.getAttribute('datetime');
-            break;
-          }
-        }
-      } catch (err) {
-        _iterator.e(err);
-      } finally {
-        _iterator.f();
-      }
-      var postUrl = null;
-      if (postUrlElement && postUrlElement.getAttribute('href')) {
-        postUrl = normalizeStatusUrl("https://x.com".concat(postUrlElement.getAttribute('href')));
-      } else {
-        var currentUrl = window.location.href;
-        if (isStatusOrMediaPath(window.location.pathname)) {
-          postUrl = normalizeStatusUrl(currentUrl);
-        }
-      }
+      if (!hasMedia) return;
+
+      var postUrl = getArticleStatusUrl(article) || getCurrentStatusUrl();
+      if (!postUrl) return;
 
       // Criar botão de download rápido
-      var downloadBtn = button.cloneNode(true);
-      downloadBtn.removeAttribute('data-pinboard-injected');
+      var downloadBtn = clonePostActionButton(button);
       downloadBtn.setAttribute('data-pinboard-download-injected', 'true');
       downloadBtn.setAttribute('aria-label', 'Download Direto');
       downloadBtn.title = 'Download';
       downloadBtn.style.marginRight = IN_POST_ACTION_BUTTON_GAP;
       applyInPostActionButtonSize(downloadBtn);
-      button.style.marginLeft = '0';
       var downloadIconContainer = (_downloadBtn$querySel = downloadBtn.querySelector('svg')) === null || _downloadBtn$querySel === void 0 ? void 0 : _downloadBtn$querySel.parentElement;
       if (downloadIconContainer) {
         downloadIconContainer.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"vertical-align: middle;\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/></svg>";
@@ -4902,8 +4872,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
           return _ref2.apply(this, arguments);
         };
       }());
-      var quickTagBtn = button.cloneNode(true);
-      quickTagBtn.removeAttribute('data-pinboard-injected');
+      var quickTagBtn = clonePostActionButton(button);
       quickTagBtn.setAttribute('data-pinboard-quick-tag-injected', 'true');
       quickTagBtn.setAttribute('data-pinboard-post-url', postUrl || '');
       quickTagBtn.setAttribute('aria-label', 'Editar Tags do Bookmark');
@@ -4934,9 +4903,12 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         });
       });
       if (!button.parentNode) return;
-      var bookmarkButton = button;
+      var bookmarkButton = clonePostActionButton(button);
+      bookmarkButton.style.marginLeft = '0';
       button.parentNode.insertBefore(downloadBtn, button);
       button.parentNode.insertBefore(quickTagBtn, button);
+      button.parentNode.insertBefore(bookmarkButton, button);
+      button.style.setProperty('display', 'none', 'important');
       setQuickTagButtonVisualState(quickTagBtn, postUrl, false);
       bookmarkButton.setAttribute('data-pinboard-injected', 'true');
       applyInPostActionButtonSize(bookmarkButton);

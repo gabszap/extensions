@@ -78,12 +78,12 @@
         break;
       case 'newest_post':
         bookmarks.sort(function (a, b) {
-          return new Date(b.postDate || 0) - new Date(a.postDate || 0);
+          return new Date(b.postDate || getStatusPublishedAt(b.postUrl) || 0) - new Date(a.postDate || getStatusPublishedAt(a.postUrl) || 0);
         });
         break;
       case 'oldest_post':
         bookmarks.sort(function (a, b) {
-          return new Date(a.postDate || 0) - new Date(b.postDate || 0);
+          return new Date(a.postDate || getStatusPublishedAt(a.postUrl) || 0) - new Date(b.postDate || getStatusPublishedAt(b.postUrl) || 0);
         });
         break;
       case 'favorites_first':
@@ -380,7 +380,7 @@
       var infoCol = document.createElement('div');
       infoCol.style = 'display: flex; flex-direction: column; gap: 2px; overflow: hidden; flex: 1;';
       var postDateInfo = document.createElement('span');
-      postDateInfo.innerHTML = "".concat(ICON_CALENDAR, " Postado: ").concat(formatDate(b.postDate));
+      postDateInfo.innerHTML = "".concat(ICON_CALENDAR, " Postado: ").concat(formatDate(b.postDate || getStatusPublishedAt(b.postUrl)));
       postDateInfo.style = 'color: #666; font-size: 10px; display: flex; align-items: center; gap: 4px;';
       var addDateInfo = document.createElement('span');
       addDateInfo.innerHTML = "".concat(ICON_DOWNLOAD, " Adicionado: ").concat(formatDate(b.timestamp));

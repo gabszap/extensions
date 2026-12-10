@@ -47,7 +47,7 @@
       var postUrl = postLink ? normalizeStatusUrl(postLink.href) : getCurrentStatusUrl();
       if (!postUrl) return;
       var publishedTime = postLink && postLink.querySelector('time');
-      var postDate = publishedTime ? publishedTime.getAttribute('datetime') : null;
+      var postDate = (publishedTime && publishedTime.getAttribute('datetime')) || getStatusPublishedAt(postUrl);
 
       // Criar botão de download rápido
       var downloadBtn = clonePostActionButton(button);
@@ -224,8 +224,8 @@
       if (quickTagIconContainer) {
         quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG + '</span>';
         var tagSvg = quickTagIconContainer.querySelector('svg');
-        tagSvg.style.width = '22px';
-        tagSvg.style.height = '22px';
+        tagSvg.style.width = '16px';
+        tagSvg.style.height = '16px';
       }
       quickTagBtn.onmouseenter = function () {
         setQuickTagButtonVisualState(quickTagBtn, postUrl, true);

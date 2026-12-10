@@ -149,6 +149,14 @@
     var link = getArticleStatusLink(article);
     return link ? normalizeStatusUrl(link.href) : '';
   }
+  function getStatusPublishedAt(postUrl) {
+    var match = /\/status\/(\d{15,20})(?=[/?#]|$)/.exec(postUrl || '');
+    if (!match) return null;
+    var snowflake = BigInt(match[1]);
+    if (snowflake > 9223372036854775807n) return null;
+    var date = new Date(Number(snowflake >> 22n) + 1288834974657);
+    return date.toISOString();
+  }
   function getCurrentStatusUrl() {
     if (!isStatusOrMediaPath(window.location.pathname)) return '';
     return normalizeStatusUrl(window.location.href);

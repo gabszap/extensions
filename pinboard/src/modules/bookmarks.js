@@ -118,6 +118,5 @@
     });
   }
   function closePinboardGallery() {
-    document.body.style.overflow = '';
     closePinboardModalArtifacts();
   }

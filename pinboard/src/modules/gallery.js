@@ -1,31 +1,22 @@
   // ==================== GALLERY ====================
   function createGalleryModal() {
-    // Focus Fix: salvar posição de scroll antes de modificar
-    var scrollPos = window.scrollY;
-
-    // Função para restaurar scroll (chamada múltiplas vezes para garantir)
-    var restoreScroll = function restoreScroll() {
-      window.scrollTo(0, scrollPos);
-    };
-
-    // Travar scroll da página
-    document.body.style.overflow = 'hidden';
     var existing = document.getElementById('pinboard-gallery');
     if (existing) {
       existing.style.display = 'flex';
       existing.scrollTop = 0;
       currentPage = 1;
       updateGalleryContent();
-      // Restaurar posição de scroll com múltiplos attempts
-      restoreScroll();
-      setTimeout(restoreScroll, 0);
-      setTimeout(restoreScroll, 50);
-      setTimeout(restoreScroll, 100);
+      existing.focus({ preventScroll: true });
       return;
     }
     var modal = document.createElement('div');
     modal.id = 'pinboard-gallery';
+    modal.tabIndex = -1;
     modal.style = "\n            position: fixed; top: 0; left: 0; width: 100%; height: 100%;\n            background: rgba(0,0,0,0.95); z-index: 9999;\n            display: flex; flex-direction: column; align-items: center;\n            padding: 20px 20px 120px 20px; overflow-y: auto; color: white;\n            font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;\n        ";
+
+    modal.style.overscrollBehavior = 'contain';
+    modal.style.boxSizing = 'border-box';
+    modal.style.outline = 'none';
 
     // Header
     var header = document.createElement('div');
@@ -527,6 +518,7 @@
       }
     });
     document.body.appendChild(modal);
+    modal.focus({ preventScroll: true });
     currentPage = 1;
     updateGalleryContent();
   }

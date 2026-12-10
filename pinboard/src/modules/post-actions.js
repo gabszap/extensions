@@ -259,8 +259,8 @@
         iconContainer.innerHTML = BOOKMARK_ICON_SVG;
         var pinboardBookmarkSvg = iconContainer.querySelector('svg');
         pinboardBookmarkSvg.style.fill = 'currentColor';
-        pinboardBookmarkSvg.style.width = '22px';
-        pinboardBookmarkSvg.style.height = '22px';
+        pinboardBookmarkSvg.style.width = '18px';
+        pinboardBookmarkSvg.style.height = '18px';
         iconContainer.style.transition = 'color 0.2s';
         iconContainer.style.color = GRAY_COLOR;
         iconContainer.style.display = 'inline-flex';

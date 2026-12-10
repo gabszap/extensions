@@ -8,9 +8,15 @@
     fab.id = 'pinboard-fab';
     fab.setAttribute('role', 'button');
     fab.setAttribute('type', 'button');
-    fab.innerHTML = "<svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"currentColor\"><path d=\"M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z\"></path></svg>";
+    fab.innerHTML = BOOKMARK_ICON_SVG;
+    fab.querySelector('svg').style.fill = 'currentColor';
     fab.title = "Abrir Meus Bookmarks (".concat(settings.shortcuts.openGallery.toUpperCase(), ")");
-    fab.onclick = function () {
+    fab.onmousedown = function (event) {
+      if (event.button === 0) event.preventDefault();
+    };
+    fab.onclick = function (event) {
+      event.preventDefault();
+      event.stopPropagation();
       createGalleryModal();
     };
 
@@ -35,6 +41,7 @@
     function syncPosition() {
       var path = window.location.pathname;
       var routeState = getFabRouteState(path);
+      fab.disabled = routeState === 'disabled';
       if (routeState === 'disabled') {
         fab.style.display = 'flex';
         fab.style.opacity = '0.5';

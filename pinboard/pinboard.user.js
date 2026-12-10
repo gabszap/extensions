@@ -9,7 +9,7 @@
 // @grant       GM_download
 // @connect     api.telegram.org
 // @connect     api.vxtwitter.com
-// @version     2.9.2
+// @version     2.9.3
 // @author      gabszap
 // @description Adds an internal bookmark system and tags to X, replacing the Grok button.
 // ==/UserScript==
@@ -659,7 +659,6 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     });
   }
   function closePinboardGallery() {
-    document.body.style.overflow = '';
     closePinboardModalArtifacts();
   }
   function getHeaderValue(rawHeaders, headerName) {
@@ -4926,8 +4925,8 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         iconContainer.innerHTML = BOOKMARK_ICON_SVG;
         var pinboardBookmarkSvg = iconContainer.querySelector('svg');
         pinboardBookmarkSvg.style.fill = 'currentColor';
-        pinboardBookmarkSvg.style.width = '22px';
-        pinboardBookmarkSvg.style.height = '22px';
+        pinboardBookmarkSvg.style.width = '18px';
+        pinboardBookmarkSvg.style.height = '18px';
         iconContainer.style.transition = 'color 0.2s';
         iconContainer.style.color = GRAY_COLOR;
         iconContainer.style.display = 'inline-flex';
@@ -5698,32 +5697,23 @@ var STORAGE_KEY = 'x_internal_bookmarks';
 
   // ==================== GALLERY ====================
   function createGalleryModal() {
-    // Focus Fix: salvar posição de scroll antes de modificar
-    var scrollPos = window.scrollY;
-
-    // Função para restaurar scroll (chamada múltiplas vezes para garantir)
-    var restoreScroll = function restoreScroll() {
-      window.scrollTo(0, scrollPos);
-    };
-
-    // Travar scroll da página
-    document.body.style.overflow = 'hidden';
     var existing = document.getElementById('pinboard-gallery');
     if (existing) {
       existing.style.display = 'flex';
       existing.scrollTop = 0;
       currentPage = 1;
       updateGalleryContent();
-      // Restaurar posição de scroll com múltiplos attempts
-      restoreScroll();
-      setTimeout(restoreScroll, 0);
-      setTimeout(restoreScroll, 50);
-      setTimeout(restoreScroll, 100);
+      existing.focus({ preventScroll: true });
       return;
     }
     var modal = document.createElement('div');
     modal.id = 'pinboard-gallery';
+    modal.tabIndex = -1;
     modal.style = "\n            position: fixed; top: 0; left: 0; width: 100%; height: 100%;\n            background: rgba(0,0,0,0.95); z-index: 9999;\n            display: flex; flex-direction: column; align-items: center;\n            padding: 20px 20px 120px 20px; overflow-y: auto; color: white;\n            font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;\n        ";
+
+    modal.style.overscrollBehavior = 'contain';
+    modal.style.boxSizing = 'border-box';
+    modal.style.outline = 'none';
 
     // Header
     var header = document.createElement('div');
@@ -6225,6 +6215,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       }
     });
     document.body.appendChild(modal);
+    modal.focus({ preventScroll: true });
     currentPage = 1;
     updateGalleryContent();
   }
@@ -8144,9 +8135,15 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     fab.id = 'pinboard-fab';
     fab.setAttribute('role', 'button');
     fab.setAttribute('type', 'button');
-    fab.innerHTML = "<svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"currentColor\"><path d=\"M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z\"></path></svg>";
+    fab.innerHTML = BOOKMARK_ICON_SVG;
+    fab.querySelector('svg').style.fill = 'currentColor';
     fab.title = "Abrir Meus Bookmarks (".concat(settings.shortcuts.openGallery.toUpperCase(), ")");
-    fab.onclick = function () {
+    fab.onmousedown = function (event) {
+      if (event.button === 0) event.preventDefault();
+    };
+    fab.onclick = function (event) {
+      event.preventDefault();
+      event.stopPropagation();
       createGalleryModal();
     };
 
@@ -8171,6 +8168,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     function syncPosition() {
       var path = window.location.pathname;
       var routeState = getFabRouteState(path);
+      fab.disabled = routeState === 'disabled';
       if (routeState === 'disabled') {
         fab.style.display = 'flex';
         fab.style.opacity = '0.5';

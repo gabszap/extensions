@@ -12,6 +12,7 @@ A userscript that provides a local bookmark system. Bookmarks are stored entirel
 ## Table of Contents
 
 - [Features](#features)
+- [What's new in 2.9.2](#whats-new-in-292)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Usage](#usage)
@@ -28,7 +29,7 @@ A userscript that provides a local bookmark system. Bookmarks are stored entirel
 
 ### Core bookmarking
 
-- **Replaces the Grok button** on every tweet with a bookmark toggle.
+- **Post actions** for saving, tagging, and downloading media appear in the Grok slot on supported posts.
 - **Saves locally** via `GM_setValue` — post URL, images (max 4096x4096), tags, timestamps, post date, username, and avatar.
 - **Center toast** on bookmark add/remove mimicking X's native style, with a "Ver galeria" shortcut.
 - **Quick tagging after save** — immediately add existing tags or create a new tag from the post/page without opening the gallery.
@@ -68,7 +69,7 @@ A userscript that provides a local bookmark system. Bookmarks are stored entirel
 ### Image handling
 
 - **Max quality**: always requests `name=4096x4096` with fallback chain (4096 -> large -> Telegram backup URL).
-- **Image viewer** in bookmark details with zoom percentage, fit reset, click-to-zoom, pan, keyboard navigation, and original-image opening.
+- **Image viewer** from bookmark details or the **Visualizar** control when hovering over a post photo. Supports zoom, fit reset, pan, keyboard navigation, and opening the original image.
 - **Image merging**: stitches 2+ images from a post into one vertical image, uploads to Telegram.
 - **Download**: individual, all from a bookmark, merged, or bulk from selection. Files named `@handle_postId_index.ext`.
 - **Edit links**: full CRUD for image URLs within a bookmark, with thumbnail previews.
@@ -111,6 +112,13 @@ Floating action bar when items are selected:
 | Toggle view | `G` | Yes |
 | Open settings | `S` | Yes |
 
+## What's new in 2.9.2
+
+- Restores bookmark, quick-tag, download, and photo viewer controls on the updated X layout.
+- Places the gallery launcher alongside the native Grok and Chat controls and preserves the feed's scroll position when the gallery opens.
+- Saves playable video URLs directly when available, with VxTwitter and FxTwitter as fallbacks. If neither service exposes a playable URL, Pinboard reports the failure and leaves the post unsaved.
+- Recovers missing publication dates from X post IDs for new bookmarks and existing gallery entries.
+
 ## Requirements
 
 ### Userscript
@@ -152,9 +160,9 @@ Click the link below and your userscript manager will offer to install it:
 ## Usage
 
 1. Open X / Twitter.
-2. The Grok button on each tweet is replaced with a bookmark button.
-3. Click it to save the post with all its images.
-4. Press `Ctrl+B` to open the gallery.
+2. Find the Pinboard controls in the Grok slot on a post with supported media.
+3. Click **Bookmark Interno** to save the post and its media.
+4. Click **Abrir Meus Bookmarks** in the X dock or use your configured gallery shortcut.
 5. Use search, tags, sort, and filters to find saved posts.
 6. Open settings from the gallery to configure backup, shortcuts, and appearance.
 
@@ -279,7 +287,7 @@ pinboard/
       init.js              Userscript initialization and feed observer
       backup-scan.js       Periodic Telegram backup scan
       migrations.js        Local data migrations
-      floating-button.js   Floating gallery button and Grok alignment
+      floating-button.js   Gallery launcher and X dock placement
       shortcuts.js         Keyboard shortcut handling
       ui-state.cjs         Testable route, scheduling, layout, and cleanup helpers
   scripts/
@@ -312,7 +320,7 @@ src/modules/*.js + ui-state ───┘
 3. Edit the appropriate source file:
    - `package.json` for the userscript version (`version`), description, and author.
    - `src/modules/routes.js` for SPA navigation and delayed button injection.
-   - `src/modules/floating-button.js` for the FAB and Grok positioning.
+   - `src/modules/floating-button.js` for the gallery launcher and X dock placement.
    - `src/modules/gallery.js`, `gallery-content.js`, or `video-player.js` for gallery cards and custom video controls.
    - `src/modules/bookmarks.js`, `post-actions.js`, and `storage.js` for bookmark behavior and in-post controls.
    - `src/modules/telegram.js`, `telegram-routes.js`, or `backup-scan.js` for backup behavior.

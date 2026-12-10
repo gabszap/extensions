@@ -10,7 +10,7 @@
 // @connect     api.telegram.org
 // @connect     api.vxtwitter.com
 // @connect     api.fxtwitter.com
-// @version     2.9.7
+// @version     2.9.2
 // @author      gabszap
 // @description Adds an internal bookmark system and tags to X, replacing the Grok button.
 // ==/UserScript==

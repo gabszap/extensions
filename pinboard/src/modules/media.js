@@ -45,6 +45,57 @@
     }).filter(Boolean);
     return { images: images, needsVideoLookup: needsVideoLookup };
   }
+  function requestBookmarkMediaJson(url) {
+    return new Promise(function (resolve) {
+      var unavailable = function () { resolve(null); };
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: url,
+          timeout: 8000,
+          onload: function (response) {
+            if (response.status < 200 || response.status >= 300) return unavailable();
+            try {
+              resolve(JSON.parse(response.responseText));
+            } catch {
+              unavailable();
+            }
+          },
+          onerror: unavailable,
+          onabort: unavailable,
+          ontimeout: unavailable
+        });
+      } catch {
+        unavailable();
+      }
+    });
+  }
+  async function resolveBookmarkVideo(postUrl) {
+    var path = new URL(postUrl).pathname;
+    var vx = await requestBookmarkMediaJson('https://api.vxtwitter.com' + path);
+    var vxMedia = (vx && Array.isArray(vx.media_extended) ? vx.media_extended : []).map(function (item) {
+      return item && item.url;
+    }).filter(function (url) {
+      return url && !/video_thumb/i.test(url);
+    });
+    if (vxMedia.some(isVideoPlaybackUrl)) return vxMedia;
+
+    var fx = await requestBookmarkMediaJson('https://api.fxtwitter.com' + path);
+    var media = fx && fx.tweet && fx.tweet.media;
+    var items = media && (media.all || [].concat(media.photos || [], media.videos || []));
+    var fxMedia = (Array.isArray(items) ? items : []).map(function (item) {
+      if (!item) return '';
+      if (isVideoPlaybackUrl(item.url)) return item.url;
+      var formats = Array.isArray(item.formats) ? item.formats : [];
+      var playable = formats.find(function (format) {
+        return format && format.container === 'mp4' && isVideoPlaybackUrl(format.url);
+      }) || formats.find(function (format) {
+        return format && isVideoPlaybackUrl(format.url);
+      });
+      return playable ? playable.url : item.type === 'photo' ? item.url : '';
+    }).filter(Boolean);
+    return fxMedia.some(isVideoPlaybackUrl) ? fxMedia : [];
+  }
   function isWithinQuotedPost(article, element) {
     if (!article || !element) return false;
     var quotedArea = article.querySelector('[data-testid="quotedTweet"]');

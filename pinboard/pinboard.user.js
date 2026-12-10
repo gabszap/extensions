@@ -9,7 +9,8 @@
 // @grant       GM_download
 // @connect     api.telegram.org
 // @connect     api.vxtwitter.com
-// @version     2.9.5
+// @connect     api.fxtwitter.com
+// @version     2.9.6
 // @author      gabszap
 // @description Adds an internal bookmark system and tags to X, replacing the Grok button.
 // ==/UserScript==
@@ -438,6 +439,57 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       return formatTwitterUrl(element.src);
     }).filter(Boolean);
     return { images: images, needsVideoLookup: needsVideoLookup };
+  }
+  function requestBookmarkMediaJson(url) {
+    return new Promise(function (resolve) {
+      var unavailable = function () { resolve(null); };
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: url,
+          timeout: 8000,
+          onload: function (response) {
+            if (response.status < 200 || response.status >= 300) return unavailable();
+            try {
+              resolve(JSON.parse(response.responseText));
+            } catch {
+              unavailable();
+            }
+          },
+          onerror: unavailable,
+          onabort: unavailable,
+          ontimeout: unavailable
+        });
+      } catch {
+        unavailable();
+      }
+    });
+  }
+  async function resolveBookmarkVideo(postUrl) {
+    var path = new URL(postUrl).pathname;
+    var vx = await requestBookmarkMediaJson('https://api.vxtwitter.com' + path);
+    var vxMedia = (vx && Array.isArray(vx.media_extended) ? vx.media_extended : []).map(function (item) {
+      return item && item.url;
+    }).filter(function (url) {
+      return url && !/video_thumb/i.test(url);
+    });
+    if (vxMedia.some(isVideoPlaybackUrl)) return vxMedia;
+
+    var fx = await requestBookmarkMediaJson('https://api.fxtwitter.com' + path);
+    var media = fx && fx.tweet && fx.tweet.media;
+    var items = media && (media.all || [].concat(media.photos || [], media.videos || []));
+    var fxMedia = (Array.isArray(items) ? items : []).map(function (item) {
+      if (!item) return '';
+      if (isVideoPlaybackUrl(item.url)) return item.url;
+      var formats = Array.isArray(item.formats) ? item.formats : [];
+      var playable = formats.find(function (format) {
+        return format && format.container === 'mp4' && isVideoPlaybackUrl(format.url);
+      }) || formats.find(function (format) {
+        return format && isVideoPlaybackUrl(format.url);
+      });
+      return playable ? playable.url : item.type === 'photo' ? item.url : '';
+    }).filter(Boolean);
+    return fxMedia.some(isVideoPlaybackUrl) ? fxMedia : [];
   }
   function isWithinQuotedPost(article, element) {
     if (!article || !element) return false;
@@ -4979,7 +5031,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       bookmarkButton.title = 'Salvar/Remover Bookmark Interno';
       bookmarkButton.addEventListener('click', /*#__PURE__*/function () {
         var _ref3 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(e) {
-          var media, images, urlObj, vxUrl, vxResponse, data, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
+          var media, images, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
           return _regenerator().w(function (_context3) {
             while (1) switch (_context3.p = _context3.n) {
               case 0:
@@ -4999,47 +5051,17 @@ var STORAGE_KEY = 'x_internal_bookmarks';
                 }
                 showBookmarkToast('Extraindo vídeo...', false);
                 _context3.p = 2;
-                urlObj = new URL(postUrl);
-                vxUrl = "https://api.vxtwitter.com".concat(urlObj.pathname);
                 _context3.n = 3;
-                return new Promise(function (resolve) {
-                  GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: vxUrl,
-                    onload: function onload(res) {
-                      return resolve(res.responseText);
-                    },
-                    onerror: function onerror(err) {
-                      console.error('[pinboard] Erro no GM_xmlhttpRequest (provável bloqueio de permissão):', err);
-                      resolve(null);
-                    }
-                  });
-                });
+                return resolveBookmarkVideo(postUrl);
               case 3:
-                vxResponse = _context3.v;
-                if (vxResponse) {
-                  data = JSON.parse(vxResponse);
-                  if (data && data.media_extended && data.media_extended.length > 0) {
-                    resolvedMedia = data.media_extended.map(function (m) {
-                      return m.url;
-                    }).filter(function (url) {
-                      return url && !/video_thumb/i.test(url);
-                    });
-                    if (resolvedMedia.some(isVideoPlaybackUrl)) images = resolvedMedia;
-                  } else {
-                    showBookmarkToast('Aviso: API não retornou a mídia', false);
-                  }
-                } else {
-                  showBookmarkToast('Aviso: Permita o api.vxtwitter.com no Violentmonkey', true);
-                  console.error('[pinboard] API vxtwitter retornou nulo. A permissão "@connect api.vxtwitter.com" foi concedida?');
-                }
+                resolvedMedia = _context3.v;
+                if (resolvedMedia.length) images = resolvedMedia;
                 _context3.n = 5;
                 break;
               case 4:
                 _context3.p = 4;
                 _t2 = _context3.v;
-                console.error('[pinboard] Erro ao buscar vídeo da API vxtwitter:', _t2);
-                showBookmarkToast('Falha ao obter vídeo', false);
+                console.error('[pinboard] Erro ao buscar vídeo:', _t2);
               case 5:
                 if (media.needsVideoLookup && !images.some(isVideoPlaybackUrl) && !isBookmarked(postUrl)) {
                   showBookmarkToast('Não foi possível obter o vídeo deste post.');

@@ -288,7 +288,7 @@
       bookmarkButton.title = 'Salvar/Remover Bookmark Interno';
       bookmarkButton.addEventListener('click', /*#__PURE__*/function () {
         var _ref3 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(e) {
-          var media, images, urlObj, vxUrl, vxResponse, data, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
+          var media, images, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
           return _regenerator().w(function (_context3) {
             while (1) switch (_context3.p = _context3.n) {
               case 0:
@@ -308,47 +308,17 @@
                 }
                 showBookmarkToast('Extraindo vídeo...', false);
                 _context3.p = 2;
-                urlObj = new URL(postUrl);
-                vxUrl = "https://api.vxtwitter.com".concat(urlObj.pathname);
                 _context3.n = 3;
-                return new Promise(function (resolve) {
-                  GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: vxUrl,
-                    onload: function onload(res) {
-                      return resolve(res.responseText);
-                    },
-                    onerror: function onerror(err) {
-                      console.error('[pinboard] Erro no GM_xmlhttpRequest (provável bloqueio de permissão):', err);
-                      resolve(null);
-                    }
-                  });
-                });
+                return resolveBookmarkVideo(postUrl);
               case 3:
-                vxResponse = _context3.v;
-                if (vxResponse) {
-                  data = JSON.parse(vxResponse);
-                  if (data && data.media_extended && data.media_extended.length > 0) {
-                    resolvedMedia = data.media_extended.map(function (m) {
-                      return m.url;
-                    }).filter(function (url) {
-                      return url && !/video_thumb/i.test(url);
-                    });
-                    if (resolvedMedia.some(isVideoPlaybackUrl)) images = resolvedMedia;
-                  } else {
-                    showBookmarkToast('Aviso: API não retornou a mídia', false);
-                  }
-                } else {
-                  showBookmarkToast('Aviso: Permita o api.vxtwitter.com no Violentmonkey', true);
-                  console.error('[pinboard] API vxtwitter retornou nulo. A permissão "@connect api.vxtwitter.com" foi concedida?');
-                }
+                resolvedMedia = _context3.v;
+                if (resolvedMedia.length) images = resolvedMedia;
                 _context3.n = 5;
                 break;
               case 4:
                 _context3.p = 4;
                 _t2 = _context3.v;
-                console.error('[pinboard] Erro ao buscar vídeo da API vxtwitter:', _t2);
-                showBookmarkToast('Falha ao obter vídeo', false);
+                console.error('[pinboard] Erro ao buscar vídeo:', _t2);
               case 5:
                 if (media.needsVideoLookup && !images.some(isVideoPlaybackUrl) && !isBookmarked(postUrl)) {
                   showBookmarkToast('Não foi possível obter o vídeo deste post.');

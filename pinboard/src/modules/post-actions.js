@@ -43,8 +43,11 @@
       }
       if (!hasMedia) return;
 
-      var postUrl = getArticleStatusUrl(article) || getCurrentStatusUrl();
+      var postLink = getArticleStatusLink(article);
+      var postUrl = postLink ? normalizeStatusUrl(postLink.href) : getCurrentStatusUrl();
       if (!postUrl) return;
+      var publishedTime = postLink && postLink.querySelector('time');
+      var postDate = publishedTime ? publishedTime.getAttribute('datetime') : null;
 
       // Criar botão de download rápido
       var downloadBtn = clonePostActionButton(button);

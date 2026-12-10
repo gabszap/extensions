@@ -60,18 +60,22 @@
   function getLightboxMediaElement() {
     return document.querySelector('[data-testid="swipe-to-dismiss"] img[src*="pbs.twimg.com/media"]') || document.querySelector('[role="dialog"] img[src*="pbs.twimg.com/media"]') || document.querySelector('div[aria-modal="true"] img[src*="pbs.twimg.com/media"]') || document.querySelector('[role="dialog"] video') || document.querySelector('div[aria-modal="true"] video');
   }
-  function getArticleStatusUrl(article) {
-    if (!article) return '';
+  function getArticleStatusLink(article) {
+    if (!article) return null;
     var links = article.querySelectorAll('a[href*="/status/"]');
-    var permalink = '';
+    var permalink = null;
     for (var i = 0; i < links.length; i++) {
       var link = links[i];
       if (link.closest('article') !== article || isWithinQuotedPost(article, link)) continue;
       if (!isStatusOrMediaPath(link.pathname)) continue;
-      if (link.querySelector('time')) return normalizeStatusUrl(link.href);
-      if (!permalink) permalink = normalizeStatusUrl(link.href);
+      if (link.querySelector('time')) return link;
+      if (!permalink) permalink = link;
     }
     return permalink;
+  }
+  function getArticleStatusUrl(article) {
+    var link = getArticleStatusLink(article);
+    return link ? normalizeStatusUrl(link.href) : '';
   }
   function getCurrentStatusUrl() {
     if (!isStatusOrMediaPath(window.location.pathname)) return '';

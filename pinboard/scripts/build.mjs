@@ -66,6 +66,7 @@ export function generateUserscriptMetadata(pkg) {
     '// @grant       GM_download',
     '// @connect     api.telegram.org',
     '// @connect     api.vxtwitter.com',
+    '// @connect     api.fxtwitter.com',
     `// @version     ${pkg.version}`,
     `// @author      ${pkg.author || 'gabszap'}`,
     `// @description ${pkg.description || 'Adds an internal bookmark system and tags to X, replacing the Grok button.'}`,

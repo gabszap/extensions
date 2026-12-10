@@ -78,12 +78,12 @@
         break;
       case 'newest_post':
         bookmarks.sort(function (a, b) {
-          return new Date(b.postDate || 0) - new Date(a.postDate || 0);
+          return new Date(b.postDate || getStatusPublishedAt(b.postUrl) || 0) - new Date(a.postDate || getStatusPublishedAt(a.postUrl) || 0);
         });
         break;
       case 'oldest_post':
         bookmarks.sort(function (a, b) {
-          return new Date(a.postDate || 0) - new Date(b.postDate || 0);
+          return new Date(a.postDate || getStatusPublishedAt(a.postUrl) || 0) - new Date(b.postDate || getStatusPublishedAt(b.postUrl) || 0);
         });
         break;
       case 'favorites_first':
@@ -132,9 +132,7 @@
       var hasMerged = !!b.mergedImageUrl;
       var numImgs = hasMerged ? 1 : b.images ? b.images.length : 1;
       var originalNumImgs = b.images ? b.images.length : 0;
-      var hasVideoMedia = !!(b.images && b.images.some(function (url) {
-        return (url || '').toLowerCase().includes('.mp4');
-      }));
+      var hasVideoMedia = !!(b.images && b.images.some(isVideoPlaybackUrl));
       imgContainer.style = "display: grid; grid-template-columns: ".concat(numImgs > 1 ? '1fr 1fr' : '1fr', "; gap: 2px; background: #000; cursor: pointer; height: ").concat(gridHeight, "px; position: relative;");
       imgContainer.title = numImgs > 1 ? 'Clique para ver todas as imagens' : 'Clique para abrir imagem';
       imgContainer.onclick = function (event) {
@@ -160,7 +158,7 @@
         }
       }
       displayImages.forEach(function (src, idx) {
-        var isVideo = (src || '').toLowerCase().includes('.mp4');
+        var isVideo = isVideoPlaybackUrl(src);
         var img = document.createElement(isVideo && !hasMerged ? 'video' : 'img');
         if (isVideo && !hasMerged) {
           img.controls = false;
@@ -382,7 +380,7 @@
       var infoCol = document.createElement('div');
       infoCol.style = 'display: flex; flex-direction: column; gap: 2px; overflow: hidden; flex: 1;';
       var postDateInfo = document.createElement('span');
-      postDateInfo.innerHTML = "".concat(ICON_CALENDAR, " Postado: ").concat(formatDate(b.postDate));
+      postDateInfo.innerHTML = "".concat(ICON_CALENDAR, " Postado: ").concat(formatDate(b.postDate || getStatusPublishedAt(b.postUrl)));
       postDateInfo.style = 'color: #666; font-size: 10px; display: flex; align-items: center; gap: 4px;';
       var addDateInfo = document.createElement('span');
       addDateInfo.innerHTML = "".concat(ICON_DOWNLOAD, " Adicionado: ").concat(formatDate(b.timestamp));

@@ -1,85 +1,61 @@
   // ==================== UI INJECTION ====================
-  function injectButtons() {
-    var injectedButtons = document.querySelectorAll('button[data-pinboard-injected="true"]');
-    injectedButtons.forEach(function (button) {
-      var article = button.closest('article');
-      var existingDownloadBtn;
-      if (!article) return;
-      existingDownloadBtn = article.querySelector('button[data-pinboard-download-injected="true"]');
-      if (hasSaveableMedia(article)) {
-        button.style.display = '';
-        if (existingDownloadBtn) existingDownloadBtn.style.display = '';
-        return;
-      }
-      if (existingDownloadBtn) existingDownloadBtn.style.display = 'none';
-      button.style.display = 'none';
+  var PINBOARD_GROK_SELECTOR =
+    'button[aria-label*="Grok" i], button[aria-label="Explique este post" i], button[aria-label="Explain this post" i]';
+
+  function clonePostActionButton(button) {
+    var clone = button.cloneNode(true);
+    ['id', 'data-slot', 'data-base-ui-tooltip-trigger', 'aria-describedby', 'aria-expanded'].forEach(function (attr) {
+      clone.removeAttribute(attr);
     });
-    var grokButtons = document.querySelectorAll('article button[aria-label*="Grok" i]:not([data-pinboard-injected]), article:not([data-pinboard-photo-route-checked])');
-    grokButtons.forEach(function (button) {
-      var _article$querySelecto, _downloadBtn$querySel;
-      var article = button.closest('article');
-      var isPhotoRouteArticle = button.tagName && button.tagName.toLowerCase() === 'article';
-      if (isPhotoRouteArticle) {
-        if (!/\/(photo|video)\/\d+\/?$/.test(window.location.pathname || '')) return;
-        article = button;
-        if (article.querySelector('button[data-pinboard-injected="true"]')) {
-          article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
+    clone.querySelectorAll('[id]').forEach(function (element) {
+      element.removeAttribute('id');
+    });
+    return clone;
+  }
+
+  function injectButtons() {
+    document.querySelectorAll('article').forEach(function (article) {
+      var _downloadBtn$querySel;
+      var button = Array.from(article.querySelectorAll(PINBOARD_GROK_SELECTOR)).find(function (candidate) {
+        return candidate.closest('article') === article && !isWithinQuotedPost(article, candidate);
+      });
+      var actions = Array.from(article.querySelectorAll(
+        '[data-pinboard-injected], [data-pinboard-download-injected], [data-pinboard-quick-tag-injected]'
+      )).filter(function (action) {
+        return action.closest('article') === article;
+      });
+
+      if (!button && !actions.length) return;
+      var hasMedia = hasSaveableMedia(article);
+      if (actions.length) {
+        actions.forEach(function (action) {
+          if (hasMedia && action.hasAttribute('data-pinboard-quick-tag-injected')) {
+            setQuickTagButtonVisualState(action, action.getAttribute('data-pinboard-post-url'), action.matches(':hover'));
+          } else {
+            action.style.display = hasMedia ? '' : 'none';
+          }
+        });
+        if (button) {
+          if (hasMedia) button.style.setProperty('display', 'none', 'important');
+          else button.style.removeProperty('display');
         }
-        button = article.querySelector('button[aria-label*="Grok" i]:not([data-pinboard-injected])');
-        if (!button) {
-          if (!hasSaveableMedia(article)) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
-        }
-      }
-      if (!article) {
-        button.setAttribute('data-pinboard-injected', 'true');
         return;
       }
-      if (article.querySelector('button[data-pinboard-injected="true"]')) return;
-      if (!hasSaveableMedia(article)) return;
-      if (isPhotoRouteArticle) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-      var quotedArea = article.querySelector('[data-testid="quotedTweet"]') || ((_article$querySelecto = article.querySelector('[data-testid="testCondensedMedia"]')) === null || _article$querySelecto === void 0 ? void 0 : _article$querySelecto.closest('[role="link"]'));
-      var postUrlElement = null;
-      var postDate = null;
-      var allTimeElements = article.querySelectorAll('time');
-      var _iterator = _createForOfIteratorHelper(allTimeElements),
-        _step;
-      try {
-        for (_iterator.s(); !(_step = _iterator.n()).done;) {
-          var timeEl = _step.value;
-          var link = timeEl.parentElement;
-          if (quotedArea && quotedArea.contains(timeEl)) continue;
-          if (link && link.getAttribute('href')) {
-            postUrlElement = link;
-            postDate = timeEl.getAttribute('datetime');
-            break;
-          }
-        }
-      } catch (err) {
-        _iterator.e(err);
-      } finally {
-        _iterator.f();
-      }
-      var postUrl = null;
-      if (postUrlElement && postUrlElement.getAttribute('href')) {
-        postUrl = normalizeStatusUrl("https://x.com".concat(postUrlElement.getAttribute('href')));
-      } else {
-        var currentUrl = window.location.href;
-        if (isStatusOrMediaPath(window.location.pathname)) {
-          postUrl = normalizeStatusUrl(currentUrl);
-        }
-      }
+      if (!hasMedia) return;
+
+      var postLink = getArticleStatusLink(article);
+      var postUrl = postLink ? normalizeStatusUrl(postLink.href) : getCurrentStatusUrl();
+      if (!postUrl) return;
+      var publishedTime = postLink && postLink.querySelector('time');
+      var postDate = (publishedTime && publishedTime.getAttribute('datetime')) || getStatusPublishedAt(postUrl);
 
       // Criar botão de download rápido
-      var downloadBtn = button.cloneNode(true);
-      downloadBtn.removeAttribute('data-pinboard-injected');
+      var downloadBtn = clonePostActionButton(button);
       downloadBtn.setAttribute('data-pinboard-download-injected', 'true');
       downloadBtn.setAttribute('aria-label', 'Download Direto');
       downloadBtn.title = 'Download';
       downloadBtn.style.marginRight = IN_POST_ACTION_BUTTON_GAP;
       applyInPostActionButtonSize(downloadBtn);
-      button.style.marginLeft = '0';
       var downloadIconContainer = (_downloadBtn$querySel = downloadBtn.querySelector('svg')) === null || _downloadBtn$querySel === void 0 ? void 0 : _downloadBtn$querySel.parentElement;
       if (downloadIconContainer) {
         downloadIconContainer.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"vertical-align: middle;\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/></svg>";
@@ -236,8 +212,7 @@
           return _ref2.apply(this, arguments);
         };
       }());
-      var quickTagBtn = button.cloneNode(true);
-      quickTagBtn.removeAttribute('data-pinboard-injected');
+      var quickTagBtn = clonePostActionButton(button);
       quickTagBtn.setAttribute('data-pinboard-quick-tag-injected', 'true');
       quickTagBtn.setAttribute('data-pinboard-post-url', postUrl || '');
       quickTagBtn.setAttribute('aria-label', 'Editar Tags do Bookmark');
@@ -247,7 +222,10 @@
       var quickTagSvg = quickTagBtn.querySelector('svg');
       var quickTagIconContainer = quickTagSvg ? quickTagSvg.parentElement : quickTagBtn;
       if (quickTagIconContainer) {
-        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG.replace('width="16"', 'width="18"').replace('height="16"', 'height="18"') + '</span>';
+        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG + '</span>';
+        var tagSvg = quickTagIconContainer.querySelector('svg');
+        tagSvg.style.width = '16px';
+        tagSvg.style.height = '16px';
       }
       quickTagBtn.onmouseenter = function () {
         setQuickTagButtonVisualState(quickTagBtn, postUrl, true);
@@ -268,9 +246,12 @@
         });
       });
       if (!button.parentNode) return;
-      var bookmarkButton = button;
+      var bookmarkButton = clonePostActionButton(button);
+      bookmarkButton.style.marginLeft = '0';
       button.parentNode.insertBefore(downloadBtn, button);
       button.parentNode.insertBefore(quickTagBtn, button);
+      button.parentNode.insertBefore(bookmarkButton, button);
+      button.style.setProperty('display', 'none', 'important');
       setQuickTagButtonVisualState(quickTagBtn, postUrl, false);
       bookmarkButton.setAttribute('data-pinboard-injected', 'true');
       applyInPostActionButtonSize(bookmarkButton);
@@ -279,6 +260,10 @@
       var iconContainer = bookmarkSvg ? bookmarkSvg.parentElement : bookmarkButton;
       if (iconContainer) {
         iconContainer.innerHTML = BOOKMARK_ICON_SVG;
+        var pinboardBookmarkSvg = iconContainer.querySelector('svg');
+        pinboardBookmarkSvg.style.fill = 'currentColor';
+        pinboardBookmarkSvg.style.width = '18px';
+        pinboardBookmarkSvg.style.height = '18px';
         iconContainer.style.transition = 'color 0.2s';
         iconContainer.style.color = GRAY_COLOR;
         iconContainer.style.display = 'inline-flex';
@@ -303,7 +288,7 @@
       bookmarkButton.title = 'Salvar/Remover Bookmark Interno';
       bookmarkButton.addEventListener('click', /*#__PURE__*/function () {
         var _ref3 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(e) {
-          var allImgElements, hasVideos, images, lightboxImg, src, primaryUrl, urlObj, vxUrl, vxResponse, data, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
+          var media, images, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
           return _regenerator().w(function (_context3) {
             while (1) switch (_context3.p = _context3.n) {
               case 0:
@@ -315,87 +300,30 @@
                 }
                 return _context3.a(2);
               case 1:
-                allImgElements = getActionMediaElements(article);
-                hasVideos = false;
-                images = Array.from(allImgElements).map(function (el) {
-                  var src = el.tagName.toLowerCase() === 'video' ? el.poster : el.src;
-                  if (el.tagName.toLowerCase() === 'video') hasVideos = true;
-                  if (!src) return '';
-                  if (src.includes('video_thumb') || src.includes('ext_tw_video_thumb') || src.includes('tweet_video_thumb')) hasVideos = true;
-                  // Criar URL com 4096x4096 (máxima qualidade)
-                  if (el.tagName.toLowerCase() === 'img') {
-                    if (src.includes('name=')) {
-                      return src.replace(/name=[^&]+/, 'name=4096x4096');
-                    } else if (src.includes('?')) {
-                      return src + '&name=4096x4096';
-                    }
-                  }
-                  return src;
-                }).filter(Boolean); // Fallback: Se não encontrou imagens no article, tentar buscar do lightbox
-                if (images.length === 0) {
-                  // Lightbox do Twitter geralmente tem a imagem em um layer separado
-                  lightboxImg = getLightboxMediaElement();
-                  if (lightboxImg) {
-                    src = lightboxImg.tagName.toLowerCase() === 'video' ? lightboxImg.poster : lightboxImg.src;
-                    if (lightboxImg.tagName.toLowerCase() === 'video') hasVideos = true;
-                    if (src && (src.includes('video_thumb') || src.includes('ext_tw_video_thumb'))) hasVideos = true;
-                    primaryUrl = src;
-                    if (lightboxImg.tagName.toLowerCase() === 'img') {
-                      if (src.includes('name=')) {
-                        primaryUrl = src.replace(/name=[^&]+/, 'name=4096x4096');
-                      } else if (src.includes('?')) {
-                        primaryUrl = src + '&name=4096x4096';
-                      }
-                    }
-                    if (primaryUrl) images.push(primaryUrl);
-                  }
-                }
-                if (!hasVideos) {
+                media = getBookmarkMedia(getActionMediaElements(article));
+                images = media.images;
+                if (!media.needsVideoLookup || isBookmarked(postUrl)) {
                   _context3.n = 5;
                   break;
                 }
                 showBookmarkToast('Extraindo vídeo...', false);
                 _context3.p = 2;
-                urlObj = new URL(postUrl);
-                vxUrl = "https://api.vxtwitter.com".concat(urlObj.pathname);
                 _context3.n = 3;
-                return new Promise(function (resolve) {
-                  GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: vxUrl,
-                    onload: function onload(res) {
-                      return resolve(res.responseText);
-                    },
-                    onerror: function onerror(err) {
-                      console.error('[pinboard] Erro no GM_xmlhttpRequest (provável bloqueio de permissão):', err);
-                      resolve(null);
-                    }
-                  });
-                });
+                return resolveBookmarkVideo(postUrl);
               case 3:
-                vxResponse = _context3.v;
-                if (vxResponse) {
-                  data = JSON.parse(vxResponse);
-                  if (data && data.media_extended && data.media_extended.length > 0) {
-                    // Substituir completamente o array pelo que a API encontrou (que possui os links originais dos vídeos e fotos corretos do post principal)
-                    images = data.media_extended.map(function (m) {
-                      return m.url;
-                    });
-                  } else {
-                    showBookmarkToast('Aviso: API não retornou a mídia', false);
-                  }
-                } else {
-                  showBookmarkToast('Aviso: Permita o api.vxtwitter.com no Violentmonkey', true);
-                  console.error('[pinboard] API vxtwitter retornou nulo. A permissão "@connect api.vxtwitter.com" foi concedida?');
-                }
+                resolvedMedia = _context3.v;
+                if (resolvedMedia.length) images = resolvedMedia;
                 _context3.n = 5;
                 break;
               case 4:
                 _context3.p = 4;
                 _t2 = _context3.v;
-                console.error('[pinboard] Erro ao buscar vídeo da API vxtwitter:', _t2);
-                showBookmarkToast('Falha ao obter vídeo', false);
+                console.error('[pinboard] Erro ao buscar vídeo:', _t2);
               case 5:
+                if (media.needsVideoLookup && !images.some(isVideoPlaybackUrl) && !isBookmarked(postUrl)) {
+                  showBookmarkToast('Não foi possível obter o vídeo deste post.');
+                  return _context3.a(2);
+                }
                 if (!(images.length === 0 && !isBookmarked(postUrl))) {
                   _context3.n = 6;
                   break;

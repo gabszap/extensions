@@ -1,18 +1,24 @@
   function injectImageOverlays() {
     try {
-      var injectedContainers = document.querySelectorAll('div[data-testid="tweetPhoto"][data-pinboard-overlay-injected="true"]');
+      var injectedContainers = document.querySelectorAll('[data-pinboard-overlay-injected="true"]');
       injectedContainers.forEach(function (container) {
         if (!container.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')) return;
         var existingBadge = Array.from(container.children).find(function (element) {
           return element.title === 'Visualizar';
         });
         if (existingBadge) existingBadge.remove();
+        container.removeAttribute('data-pinboard-overlay-injected');
       });
-      var photoContainers = document.querySelectorAll('div[data-testid="tweetPhoto"]:not([data-pinboard-overlay-injected])');
-      photoContainers.forEach(function (container) {
+      document.querySelectorAll('article img[src*="pbs.twimg.com/media/"]').forEach(function (image) {
         try {
-          container.setAttribute('data-pinboard-overlay-injected', 'true');
+          var article = image.closest('article');
+          if (isWithinQuotedPost(article, image) || image.parentElement.querySelector('a[href*="/i/age_verification/start?"]')) return;
+          var container = image.closest('[data-testid="tweetPhoto"], a[href*="/photo/"]') || image.parentElement;
+          if (container.hasAttribute('data-pinboard-overlay-injected')) return;
           if (container.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')) return;
+          if (container.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"]')) return;
+          container.setAttribute('data-pinboard-overlay-injected', 'true');
+          if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
 
           var badge = document.createElement('div');
           badge.innerHTML = ICON_FULLSCREEN;
@@ -65,30 +71,11 @@
               e.preventDefault();
               e.stopPropagation();
 
-              var targetImg = container.querySelector('img');
-              if (!targetImg) return;
-              var targetSrc = targetImg.src;
-
-              var article = container.closest('article');
-              if (!article) return;
-
-              var allImgElements = getActionMediaElements(article);
-              var images = Array.from(allImgElements).map(function (el) {
-                var src = el.tagName.toLowerCase() === 'video' ? el.poster : el.src;
-                if (!src) return '';
-                if (el.tagName.toLowerCase() === 'img') {
-                  if (src.includes('name=')) {
-                    return src.replace(/name=[^&]+/, 'name=4096x4096');
-                  } else if (src.includes('?')) {
-                    return src + '&name=4096x4096';
-                  }
-                }
-                return src;
-              }).filter(Boolean);
-
-              var viewableImages = images.filter(function (url) {
-                var u = (url || '').toLowerCase();
-                return !u.includes('.mp4') && !u.includes('video.twimg.com');
+              var targetSrc = image.src;
+              var viewableImages = getSaveableMediaElements(article).filter(function (element) {
+                return element.tagName === 'IMG' && !/video_thumb/i.test(element.src);
+              }).map(function (element) {
+                return formatTwitterUrl(element.src);
               });
 
               if (viewableImages.length === 0) {

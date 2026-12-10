@@ -9,7 +9,8 @@
 // @grant       GM_download
 // @connect     api.telegram.org
 // @connect     api.vxtwitter.com
-// @version     2.9.0
+// @connect     api.fxtwitter.com
+// @version     2.9.2
 // @author      gabszap
 // @description Adds an internal bookmark system and tags to X, replacing the Grok button.
 // ==/UserScript==
@@ -142,7 +143,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
   var BLUE_COLOR = 'rgb(29, 155, 240)';
   var GRAY_COLOR = 'rgb(113, 118, 123)';
   var IN_POST_ACTION_BUTTON_SIZE = '32px';
-  var IN_POST_ACTION_BUTTON_GAP = '-8px';
+  var IN_POST_ACTION_BUTTON_GAP = '-3px';
   var LOCAL_FONT_STACK = 'Aptos, "Segoe UI Variable", "SF Pro Display", "Segoe UI", sans-serif';
   var VERSION = GM_info.script.version;
   var SETTINGS_KEY = 'x_bookmark_settings';
@@ -419,22 +420,101 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     if (src.indexOf('tweet_video_thumb') > -1) return true;
     return false;
   }
+  function isVideoPlaybackUrl(src) {
+    return /^https?:\/\//i.test(src || '') && /\.(mp4|webm|mov)(?:[?#]|$)/i.test(src);
+  }
+  function getBookmarkMedia(elements) {
+    var needsVideoLookup = false;
+    var images = Array.from(elements).map(function (element) {
+      if (element.tagName.toLowerCase() === 'video') {
+        var source = element.querySelector('source[src]');
+        var url = [element.currentSrc, element.src, source && source.src].find(isVideoPlaybackUrl);
+        if (!url) needsVideoLookup = true;
+        return url;
+      }
+      if (/video_thumb/i.test(element.src)) {
+        needsVideoLookup = true;
+        return '';
+      }
+      return formatTwitterUrl(element.src);
+    }).filter(Boolean);
+    return { images: images, needsVideoLookup: needsVideoLookup };
+  }
+  function requestBookmarkMediaJson(url) {
+    return new Promise(function (resolve) {
+      var unavailable = function () { resolve(null); };
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: url,
+          timeout: 8000,
+          onload: function (response) {
+            if (response.status < 200 || response.status >= 300) return unavailable();
+            try {
+              resolve(JSON.parse(response.responseText));
+            } catch {
+              unavailable();
+            }
+          },
+          onerror: unavailable,
+          onabort: unavailable,
+          ontimeout: unavailable
+        });
+      } catch {
+        unavailable();
+      }
+    });
+  }
+  async function resolveBookmarkVideo(postUrl) {
+    var path = new URL(postUrl).pathname;
+    var vx = await requestBookmarkMediaJson('https://api.vxtwitter.com' + path);
+    var vxMedia = (vx && Array.isArray(vx.media_extended) ? vx.media_extended : []).map(function (item) {
+      return item && item.url;
+    }).filter(function (url) {
+      return url && !/video_thumb/i.test(url);
+    });
+    if (vxMedia.some(isVideoPlaybackUrl)) return vxMedia;
+
+    var fx = await requestBookmarkMediaJson('https://api.fxtwitter.com' + path);
+    var media = fx && fx.tweet && fx.tweet.media;
+    var items = media && (media.all || [].concat(media.photos || [], media.videos || []));
+    var fxMedia = (Array.isArray(items) ? items : []).map(function (item) {
+      if (!item) return '';
+      if (isVideoPlaybackUrl(item.url)) return item.url;
+      var formats = Array.isArray(item.formats) ? item.formats : [];
+      var playable = formats.find(function (format) {
+        return format && format.container === 'mp4' && isVideoPlaybackUrl(format.url);
+      }) || formats.find(function (format) {
+        return format && isVideoPlaybackUrl(format.url);
+      });
+      return playable ? playable.url : item.type === 'photo' ? item.url : '';
+    }).filter(Boolean);
+    return fxMedia.some(isVideoPlaybackUrl) ? fxMedia : [];
+  }
   function isWithinQuotedPost(article, element) {
     if (!article || !element) return false;
     var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
     if (quotedArea && quotedArea.contains(element)) return true;
     var condensedMedia = article.querySelector('[data-testid="testCondensedMedia"]');
     if (condensedMedia && condensedMedia.contains(element)) return true;
+    var linkedCard = element.closest('[role="link"]');
+    if (linkedCard && article.contains(linkedCard) && linkedCard.querySelector('time, a[href*="/status/"]')) return true;
     return false;
   }
   function getSaveableMediaElements(article) {
     var mediaElements = [];
     if (!article) return mediaElements;
-    var candidates = article.querySelectorAll('div[data-testid="tweetPhoto"] img, div[data-testid="videoComponent"] video, div[data-testid="videoComponent"] img, div[data-testid="videoPlayer"] video, div[data-testid="videoPlayer"] img');
+    var candidates = article.querySelectorAll(
+      '[data-testid="tweetPhoto"] img, [data-testid="videoComponent"] video, [data-testid="videoComponent"] img, ' +
+      '[data-testid="videoPlayer"] video, [data-testid="videoPlayer"] img, ' +
+      'img[src*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/"][src*="video_thumb"], ' +
+      'video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"], video:has(source[src*="video.twimg.com"])'
+    );
     candidates.forEach(function (element) {
       var tagName = element.tagName.toLowerCase();
       var src = tagName === 'video' ? element.poster || element.src : element.src;
-      if (isWithinQuotedPost(article, element)) return;
+      if (element.closest('article') !== article || isWithinQuotedPost(article, element)) return;
+      if (element.parentElement.querySelector('a[href*="/i/age_verification/start?"]')) return;
       if (tagName === 'video') {
         mediaElements.push(element);
         return;
@@ -447,17 +527,30 @@ var STORAGE_KEY = 'x_internal_bookmarks';
   function getLightboxMediaElement() {
     return document.querySelector('[data-testid="swipe-to-dismiss"] img[src*="pbs.twimg.com/media"]') || document.querySelector('[role="dialog"] img[src*="pbs.twimg.com/media"]') || document.querySelector('div[aria-modal="true"] img[src*="pbs.twimg.com/media"]') || document.querySelector('[role="dialog"] video') || document.querySelector('div[aria-modal="true"] video');
   }
-  function getArticleStatusUrl(article) {
-    if (!article) return '';
-    var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
-    var allTimeElements = article.querySelectorAll('time');
-    for (var i = 0; i < allTimeElements.length; i++) {
-      var timeEl = allTimeElements[i];
-      var link = timeEl.parentElement;
-      if (quotedArea && quotedArea.contains(timeEl)) continue;
-      if (link && link.getAttribute('href')) return normalizeStatusUrl('https://x.com' + link.getAttribute('href'));
+  function getArticleStatusLink(article) {
+    if (!article) return null;
+    var links = article.querySelectorAll('a[href*="/status/"]');
+    var permalink = null;
+    for (var i = 0; i < links.length; i++) {
+      var link = links[i];
+      if (link.closest('article') !== article || isWithinQuotedPost(article, link)) continue;
+      if (!isStatusOrMediaPath(link.pathname)) continue;
+      if (link.querySelector('time')) return link;
+      if (!permalink) permalink = link;
     }
-    return '';
+    return permalink;
+  }
+  function getArticleStatusUrl(article) {
+    var link = getArticleStatusLink(article);
+    return link ? normalizeStatusUrl(link.href) : '';
+  }
+  function getStatusPublishedAt(postUrl) {
+    var match = /\/status\/(\d{15,20})(?=[/?#]|$)/.exec(postUrl || '');
+    if (!match) return null;
+    var snowflake = BigInt(match[1]);
+    if (snowflake > 9223372036854775807n) return null;
+    var date = new Date(Number(snowflake >> 22n) + 1288834974657);
+    return date.toISOString();
   }
   function getCurrentStatusUrl() {
     if (!isStatusOrMediaPath(window.location.pathname)) return '';
@@ -514,7 +607,6 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     function handleRouteMaybeChanged() {
       if (window.location.href === lastUrl) return;
       lastUrl = window.location.href;
-      clearPinboardPhotoRouteChecks();
       handlePinboardRouteChanged();
     }
     function wrapHistoryMethod(methodName) {
@@ -652,14 +744,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     });
   }
   function closePinboardGallery() {
-    document.body.style.overflow = '';
     closePinboardModalArtifacts();
-  }
-  function clearPinboardPhotoRouteChecks() {
-    var checkedArticles = document.querySelectorAll('article[data-pinboard-photo-route-checked]');
-    checkedArticles.forEach(function (article) {
-      article.removeAttribute('data-pinboard-photo-route-checked');
-    });
   }
   function getHeaderValue(rawHeaders, headerName) {
     if (!rawHeaders) return '';
@@ -4665,87 +4750,63 @@ var STORAGE_KEY = 'x_internal_bookmarks';
   }
 
   // ==================== UI INJECTION ====================
-  function injectButtons() {
-    var injectedButtons = document.querySelectorAll('button[data-pinboard-injected="true"]');
-    injectedButtons.forEach(function (button) {
-      var article = button.closest('article');
-      var existingDownloadBtn;
-      if (!article) return;
-      existingDownloadBtn = article.querySelector('button[data-pinboard-download-injected="true"]');
-      if (hasSaveableMedia(article)) {
-        button.style.display = '';
-        if (existingDownloadBtn) existingDownloadBtn.style.display = '';
-        return;
-      }
-      if (existingDownloadBtn) existingDownloadBtn.style.display = 'none';
-      button.style.display = 'none';
+  var PINBOARD_GROK_SELECTOR =
+    'button[aria-label*="Grok" i], button[aria-label="Explique este post" i], button[aria-label="Explain this post" i]';
+
+  function clonePostActionButton(button) {
+    var clone = button.cloneNode(true);
+    ['id', 'data-slot', 'data-base-ui-tooltip-trigger', 'aria-describedby', 'aria-expanded'].forEach(function (attr) {
+      clone.removeAttribute(attr);
     });
-    var grokButtons = document.querySelectorAll('article button[aria-label*="Grok" i]:not([data-pinboard-injected]), article:not([data-pinboard-photo-route-checked])');
-    grokButtons.forEach(function (button) {
-      var _article$querySelecto, _downloadBtn$querySel;
-      var article = button.closest('article');
-      var isPhotoRouteArticle = button.tagName && button.tagName.toLowerCase() === 'article';
-      if (isPhotoRouteArticle) {
-        if (!/\/(photo|video)\/\d+\/?$/.test(window.location.pathname || '')) return;
-        article = button;
-        if (article.querySelector('button[data-pinboard-injected="true"]')) {
-          article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
+    clone.querySelectorAll('[id]').forEach(function (element) {
+      element.removeAttribute('id');
+    });
+    return clone;
+  }
+
+  function injectButtons() {
+    document.querySelectorAll('article').forEach(function (article) {
+      var _downloadBtn$querySel;
+      var button = Array.from(article.querySelectorAll(PINBOARD_GROK_SELECTOR)).find(function (candidate) {
+        return candidate.closest('article') === article && !isWithinQuotedPost(article, candidate);
+      });
+      var actions = Array.from(article.querySelectorAll(
+        '[data-pinboard-injected], [data-pinboard-download-injected], [data-pinboard-quick-tag-injected]'
+      )).filter(function (action) {
+        return action.closest('article') === article;
+      });
+
+      if (!button && !actions.length) return;
+      var hasMedia = hasSaveableMedia(article);
+      if (actions.length) {
+        actions.forEach(function (action) {
+          if (hasMedia && action.hasAttribute('data-pinboard-quick-tag-injected')) {
+            setQuickTagButtonVisualState(action, action.getAttribute('data-pinboard-post-url'), action.matches(':hover'));
+          } else {
+            action.style.display = hasMedia ? '' : 'none';
+          }
+        });
+        if (button) {
+          if (hasMedia) button.style.setProperty('display', 'none', 'important');
+          else button.style.removeProperty('display');
         }
-        button = article.querySelector('button[aria-label*="Grok" i]:not([data-pinboard-injected])');
-        if (!button) {
-          if (!hasSaveableMedia(article)) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-          return;
-        }
-      }
-      if (!article) {
-        button.setAttribute('data-pinboard-injected', 'true');
         return;
       }
-      if (article.querySelector('button[data-pinboard-injected="true"]')) return;
-      if (!hasSaveableMedia(article)) return;
-      if (isPhotoRouteArticle) article.setAttribute('data-pinboard-photo-route-checked', 'true');
-      var quotedArea = article.querySelector('[data-testid="quotedTweet"]') || ((_article$querySelecto = article.querySelector('[data-testid="testCondensedMedia"]')) === null || _article$querySelecto === void 0 ? void 0 : _article$querySelecto.closest('[role="link"]'));
-      var postUrlElement = null;
-      var postDate = null;
-      var allTimeElements = article.querySelectorAll('time');
-      var _iterator = _createForOfIteratorHelper(allTimeElements),
-        _step;
-      try {
-        for (_iterator.s(); !(_step = _iterator.n()).done;) {
-          var timeEl = _step.value;
-          var link = timeEl.parentElement;
-          if (quotedArea && quotedArea.contains(timeEl)) continue;
-          if (link && link.getAttribute('href')) {
-            postUrlElement = link;
-            postDate = timeEl.getAttribute('datetime');
-            break;
-          }
-        }
-      } catch (err) {
-        _iterator.e(err);
-      } finally {
-        _iterator.f();
-      }
-      var postUrl = null;
-      if (postUrlElement && postUrlElement.getAttribute('href')) {
-        postUrl = normalizeStatusUrl("https://x.com".concat(postUrlElement.getAttribute('href')));
-      } else {
-        var currentUrl = window.location.href;
-        if (isStatusOrMediaPath(window.location.pathname)) {
-          postUrl = normalizeStatusUrl(currentUrl);
-        }
-      }
+      if (!hasMedia) return;
+
+      var postLink = getArticleStatusLink(article);
+      var postUrl = postLink ? normalizeStatusUrl(postLink.href) : getCurrentStatusUrl();
+      if (!postUrl) return;
+      var publishedTime = postLink && postLink.querySelector('time');
+      var postDate = (publishedTime && publishedTime.getAttribute('datetime')) || getStatusPublishedAt(postUrl);
 
       // Criar botão de download rápido
-      var downloadBtn = button.cloneNode(true);
-      downloadBtn.removeAttribute('data-pinboard-injected');
+      var downloadBtn = clonePostActionButton(button);
       downloadBtn.setAttribute('data-pinboard-download-injected', 'true');
       downloadBtn.setAttribute('aria-label', 'Download Direto');
       downloadBtn.title = 'Download';
       downloadBtn.style.marginRight = IN_POST_ACTION_BUTTON_GAP;
       applyInPostActionButtonSize(downloadBtn);
-      button.style.marginLeft = '0';
       var downloadIconContainer = (_downloadBtn$querySel = downloadBtn.querySelector('svg')) === null || _downloadBtn$querySel === void 0 ? void 0 : _downloadBtn$querySel.parentElement;
       if (downloadIconContainer) {
         downloadIconContainer.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"vertical-align: middle;\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/></svg>";
@@ -4902,8 +4963,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
           return _ref2.apply(this, arguments);
         };
       }());
-      var quickTagBtn = button.cloneNode(true);
-      quickTagBtn.removeAttribute('data-pinboard-injected');
+      var quickTagBtn = clonePostActionButton(button);
       quickTagBtn.setAttribute('data-pinboard-quick-tag-injected', 'true');
       quickTagBtn.setAttribute('data-pinboard-post-url', postUrl || '');
       quickTagBtn.setAttribute('aria-label', 'Editar Tags do Bookmark');
@@ -4913,7 +4973,10 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var quickTagSvg = quickTagBtn.querySelector('svg');
       var quickTagIconContainer = quickTagSvg ? quickTagSvg.parentElement : quickTagBtn;
       if (quickTagIconContainer) {
-        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG.replace('width="16"', 'width="18"').replace('height="16"', 'height="18"') + '</span>';
+        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG + '</span>';
+        var tagSvg = quickTagIconContainer.querySelector('svg');
+        tagSvg.style.width = '16px';
+        tagSvg.style.height = '16px';
       }
       quickTagBtn.onmouseenter = function () {
         setQuickTagButtonVisualState(quickTagBtn, postUrl, true);
@@ -4934,9 +4997,12 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         });
       });
       if (!button.parentNode) return;
-      var bookmarkButton = button;
+      var bookmarkButton = clonePostActionButton(button);
+      bookmarkButton.style.marginLeft = '0';
       button.parentNode.insertBefore(downloadBtn, button);
       button.parentNode.insertBefore(quickTagBtn, button);
+      button.parentNode.insertBefore(bookmarkButton, button);
+      button.style.setProperty('display', 'none', 'important');
       setQuickTagButtonVisualState(quickTagBtn, postUrl, false);
       bookmarkButton.setAttribute('data-pinboard-injected', 'true');
       applyInPostActionButtonSize(bookmarkButton);
@@ -4945,6 +5011,10 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var iconContainer = bookmarkSvg ? bookmarkSvg.parentElement : bookmarkButton;
       if (iconContainer) {
         iconContainer.innerHTML = BOOKMARK_ICON_SVG;
+        var pinboardBookmarkSvg = iconContainer.querySelector('svg');
+        pinboardBookmarkSvg.style.fill = 'currentColor';
+        pinboardBookmarkSvg.style.width = '18px';
+        pinboardBookmarkSvg.style.height = '18px';
         iconContainer.style.transition = 'color 0.2s';
         iconContainer.style.color = GRAY_COLOR;
         iconContainer.style.display = 'inline-flex';
@@ -4969,7 +5039,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       bookmarkButton.title = 'Salvar/Remover Bookmark Interno';
       bookmarkButton.addEventListener('click', /*#__PURE__*/function () {
         var _ref3 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(e) {
-          var allImgElements, hasVideos, images, lightboxImg, src, primaryUrl, urlObj, vxUrl, vxResponse, data, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
+          var media, images, resolvedMedia, userName, userAvatar, userCell, nameSpans, _iterator2, _step2, span, avatarImg, skipTelegram, result, settings, _t2, _t3;
           return _regenerator().w(function (_context3) {
             while (1) switch (_context3.p = _context3.n) {
               case 0:
@@ -4981,87 +5051,30 @@ var STORAGE_KEY = 'x_internal_bookmarks';
                 }
                 return _context3.a(2);
               case 1:
-                allImgElements = getActionMediaElements(article);
-                hasVideos = false;
-                images = Array.from(allImgElements).map(function (el) {
-                  var src = el.tagName.toLowerCase() === 'video' ? el.poster : el.src;
-                  if (el.tagName.toLowerCase() === 'video') hasVideos = true;
-                  if (!src) return '';
-                  if (src.includes('video_thumb') || src.includes('ext_tw_video_thumb') || src.includes('tweet_video_thumb')) hasVideos = true;
-                  // Criar URL com 4096x4096 (máxima qualidade)
-                  if (el.tagName.toLowerCase() === 'img') {
-                    if (src.includes('name=')) {
-                      return src.replace(/name=[^&]+/, 'name=4096x4096');
-                    } else if (src.includes('?')) {
-                      return src + '&name=4096x4096';
-                    }
-                  }
-                  return src;
-                }).filter(Boolean); // Fallback: Se não encontrou imagens no article, tentar buscar do lightbox
-                if (images.length === 0) {
-                  // Lightbox do Twitter geralmente tem a imagem em um layer separado
-                  lightboxImg = getLightboxMediaElement();
-                  if (lightboxImg) {
-                    src = lightboxImg.tagName.toLowerCase() === 'video' ? lightboxImg.poster : lightboxImg.src;
-                    if (lightboxImg.tagName.toLowerCase() === 'video') hasVideos = true;
-                    if (src && (src.includes('video_thumb') || src.includes('ext_tw_video_thumb'))) hasVideos = true;
-                    primaryUrl = src;
-                    if (lightboxImg.tagName.toLowerCase() === 'img') {
-                      if (src.includes('name=')) {
-                        primaryUrl = src.replace(/name=[^&]+/, 'name=4096x4096');
-                      } else if (src.includes('?')) {
-                        primaryUrl = src + '&name=4096x4096';
-                      }
-                    }
-                    if (primaryUrl) images.push(primaryUrl);
-                  }
-                }
-                if (!hasVideos) {
+                media = getBookmarkMedia(getActionMediaElements(article));
+                images = media.images;
+                if (!media.needsVideoLookup || isBookmarked(postUrl)) {
                   _context3.n = 5;
                   break;
                 }
                 showBookmarkToast('Extraindo vídeo...', false);
                 _context3.p = 2;
-                urlObj = new URL(postUrl);
-                vxUrl = "https://api.vxtwitter.com".concat(urlObj.pathname);
                 _context3.n = 3;
-                return new Promise(function (resolve) {
-                  GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: vxUrl,
-                    onload: function onload(res) {
-                      return resolve(res.responseText);
-                    },
-                    onerror: function onerror(err) {
-                      console.error('[pinboard] Erro no GM_xmlhttpRequest (provável bloqueio de permissão):', err);
-                      resolve(null);
-                    }
-                  });
-                });
+                return resolveBookmarkVideo(postUrl);
               case 3:
-                vxResponse = _context3.v;
-                if (vxResponse) {
-                  data = JSON.parse(vxResponse);
-                  if (data && data.media_extended && data.media_extended.length > 0) {
-                    // Substituir completamente o array pelo que a API encontrou (que possui os links originais dos vídeos e fotos corretos do post principal)
-                    images = data.media_extended.map(function (m) {
-                      return m.url;
-                    });
-                  } else {
-                    showBookmarkToast('Aviso: API não retornou a mídia', false);
-                  }
-                } else {
-                  showBookmarkToast('Aviso: Permita o api.vxtwitter.com no Violentmonkey', true);
-                  console.error('[pinboard] API vxtwitter retornou nulo. A permissão "@connect api.vxtwitter.com" foi concedida?');
-                }
+                resolvedMedia = _context3.v;
+                if (resolvedMedia.length) images = resolvedMedia;
                 _context3.n = 5;
                 break;
               case 4:
                 _context3.p = 4;
                 _t2 = _context3.v;
-                console.error('[pinboard] Erro ao buscar vídeo da API vxtwitter:', _t2);
-                showBookmarkToast('Falha ao obter vídeo', false);
+                console.error('[pinboard] Erro ao buscar vídeo:', _t2);
               case 5:
+                if (media.needsVideoLookup && !images.some(isVideoPlaybackUrl) && !isBookmarked(postUrl)) {
+                  showBookmarkToast('Não foi possível obter o vídeo deste post.');
+                  return _context3.a(2);
+                }
                 if (!(images.length === 0 && !isBookmarked(postUrl))) {
                   _context3.n = 6;
                   break;
@@ -5163,19 +5176,25 @@ var STORAGE_KEY = 'x_internal_bookmarks';
 
   function injectImageOverlays() {
     try {
-      var injectedContainers = document.querySelectorAll('div[data-testid="tweetPhoto"][data-pinboard-overlay-injected="true"]');
+      var injectedContainers = document.querySelectorAll('[data-pinboard-overlay-injected="true"]');
       injectedContainers.forEach(function (container) {
         if (!container.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')) return;
         var existingBadge = Array.from(container.children).find(function (element) {
           return element.title === 'Visualizar';
         });
         if (existingBadge) existingBadge.remove();
+        container.removeAttribute('data-pinboard-overlay-injected');
       });
-      var photoContainers = document.querySelectorAll('div[data-testid="tweetPhoto"]:not([data-pinboard-overlay-injected])');
-      photoContainers.forEach(function (container) {
+      document.querySelectorAll('article img[src*="pbs.twimg.com/media/"]').forEach(function (image) {
         try {
-          container.setAttribute('data-pinboard-overlay-injected', 'true');
+          var article = image.closest('article');
+          if (isWithinQuotedPost(article, image) || image.parentElement.querySelector('a[href*="/i/age_verification/start?"]')) return;
+          var container = image.closest('[data-testid="tweetPhoto"], a[href*="/photo/"]') || image.parentElement;
+          if (container.hasAttribute('data-pinboard-overlay-injected')) return;
           if (container.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')) return;
+          if (container.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"]')) return;
+          container.setAttribute('data-pinboard-overlay-injected', 'true');
+          if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
 
           var badge = document.createElement('div');
           badge.innerHTML = ICON_FULLSCREEN;
@@ -5228,30 +5247,11 @@ var STORAGE_KEY = 'x_internal_bookmarks';
               e.preventDefault();
               e.stopPropagation();
 
-              var targetImg = container.querySelector('img');
-              if (!targetImg) return;
-              var targetSrc = targetImg.src;
-
-              var article = container.closest('article');
-              if (!article) return;
-
-              var allImgElements = getActionMediaElements(article);
-              var images = Array.from(allImgElements).map(function (el) {
-                var src = el.tagName.toLowerCase() === 'video' ? el.poster : el.src;
-                if (!src) return '';
-                if (el.tagName.toLowerCase() === 'img') {
-                  if (src.includes('name=')) {
-                    return src.replace(/name=[^&]+/, 'name=4096x4096');
-                  } else if (src.includes('?')) {
-                    return src + '&name=4096x4096';
-                  }
-                }
-                return src;
-              }).filter(Boolean);
-
-              var viewableImages = images.filter(function (url) {
-                var u = (url || '').toLowerCase();
-                return !u.includes('.mp4') && !u.includes('video.twimg.com');
+              var targetSrc = image.src;
+              var viewableImages = getSaveableMediaElements(article).filter(function (element) {
+                return element.tagName === 'IMG' && !/video_thumb/i.test(element.src);
+              }).map(function (element) {
+                return formatTwitterUrl(element.src);
               });
 
               if (viewableImages.length === 0) {
@@ -5715,32 +5715,23 @@ var STORAGE_KEY = 'x_internal_bookmarks';
 
   // ==================== GALLERY ====================
   function createGalleryModal() {
-    // Focus Fix: salvar posição de scroll antes de modificar
-    var scrollPos = window.scrollY;
-
-    // Função para restaurar scroll (chamada múltiplas vezes para garantir)
-    var restoreScroll = function restoreScroll() {
-      window.scrollTo(0, scrollPos);
-    };
-
-    // Travar scroll da página
-    document.body.style.overflow = 'hidden';
     var existing = document.getElementById('pinboard-gallery');
     if (existing) {
       existing.style.display = 'flex';
       existing.scrollTop = 0;
       currentPage = 1;
       updateGalleryContent();
-      // Restaurar posição de scroll com múltiplos attempts
-      restoreScroll();
-      setTimeout(restoreScroll, 0);
-      setTimeout(restoreScroll, 50);
-      setTimeout(restoreScroll, 100);
+      existing.focus({ preventScroll: true });
       return;
     }
     var modal = document.createElement('div');
     modal.id = 'pinboard-gallery';
+    modal.tabIndex = -1;
     modal.style = "\n            position: fixed; top: 0; left: 0; width: 100%; height: 100%;\n            background: rgba(0,0,0,0.95); z-index: 9999;\n            display: flex; flex-direction: column; align-items: center;\n            padding: 20px 20px 120px 20px; overflow-y: auto; color: white;\n            font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;\n        ";
+
+    modal.style.overscrollBehavior = 'contain';
+    modal.style.boxSizing = 'border-box';
+    modal.style.outline = 'none';
 
     // Header
     var header = document.createElement('div');
@@ -6242,6 +6233,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       }
     });
     document.body.appendChild(modal);
+    modal.focus({ preventScroll: true });
     currentPage = 1;
     updateGalleryContent();
   }
@@ -6559,12 +6551,12 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         break;
       case 'newest_post':
         bookmarks.sort(function (a, b) {
-          return new Date(b.postDate || 0) - new Date(a.postDate || 0);
+          return new Date(b.postDate || getStatusPublishedAt(b.postUrl) || 0) - new Date(a.postDate || getStatusPublishedAt(a.postUrl) || 0);
         });
         break;
       case 'oldest_post':
         bookmarks.sort(function (a, b) {
-          return new Date(a.postDate || 0) - new Date(b.postDate || 0);
+          return new Date(a.postDate || getStatusPublishedAt(a.postUrl) || 0) - new Date(b.postDate || getStatusPublishedAt(b.postUrl) || 0);
         });
         break;
       case 'favorites_first':
@@ -6613,9 +6605,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var hasMerged = !!b.mergedImageUrl;
       var numImgs = hasMerged ? 1 : b.images ? b.images.length : 1;
       var originalNumImgs = b.images ? b.images.length : 0;
-      var hasVideoMedia = !!(b.images && b.images.some(function (url) {
-        return (url || '').toLowerCase().includes('.mp4');
-      }));
+      var hasVideoMedia = !!(b.images && b.images.some(isVideoPlaybackUrl));
       imgContainer.style = "display: grid; grid-template-columns: ".concat(numImgs > 1 ? '1fr 1fr' : '1fr', "; gap: 2px; background: #000; cursor: pointer; height: ").concat(gridHeight, "px; position: relative;");
       imgContainer.title = numImgs > 1 ? 'Clique para ver todas as imagens' : 'Clique para abrir imagem';
       imgContainer.onclick = function (event) {
@@ -6641,7 +6631,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         }
       }
       displayImages.forEach(function (src, idx) {
-        var isVideo = (src || '').toLowerCase().includes('.mp4');
+        var isVideo = isVideoPlaybackUrl(src);
         var img = document.createElement(isVideo && !hasMerged ? 'video' : 'img');
         if (isVideo && !hasMerged) {
           img.controls = false;
@@ -6863,7 +6853,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var infoCol = document.createElement('div');
       infoCol.style = 'display: flex; flex-direction: column; gap: 2px; overflow: hidden; flex: 1;';
       var postDateInfo = document.createElement('span');
-      postDateInfo.innerHTML = "".concat(ICON_CALENDAR, " Postado: ").concat(formatDate(b.postDate));
+      postDateInfo.innerHTML = "".concat(ICON_CALENDAR, " Postado: ").concat(formatDate(b.postDate || getStatusPublishedAt(b.postUrl)));
       postDateInfo.style = 'color: #666; font-size: 10px; display: flex; align-items: center; gap: 4px;';
       var addDateInfo = document.createElement('span');
       addDateInfo.innerHTML = "".concat(ICON_DOWNLOAD, " Adicionado: ").concat(formatDate(b.timestamp));
@@ -8161,20 +8151,29 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     fab.id = 'pinboard-fab';
     fab.setAttribute('role', 'button');
     fab.setAttribute('type', 'button');
-    fab.innerHTML = "<svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"currentColor\"><path d=\"M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z\"></path></svg>";
+    fab.innerHTML = BOOKMARK_ICON_SVG;
+    fab.querySelector('svg').style.fill = 'currentColor';
     fab.title = "Abrir Meus Bookmarks (".concat(settings.shortcuts.openGallery.toUpperCase(), ")");
-    fab.onclick = function (e) {
-      if (e.detail === 0) return;
+    fab.onmousedown = function (event) {
+      if (event.button === 0) event.preventDefault();
+    };
+    fab.onclick = function (event) {
+      event.preventDefault();
+      event.stopPropagation();
       createGalleryModal();
     };
 
     // Estilo nativo do X - fundo preto com bordas arredondadas e glow
     fab.style.cssText = "\n            position: fixed; bottom: 20px; right: 80px; z-index: 9998;\n            width: 57px; height: 57px; border-radius: 16px;\n            background: rgb(0, 0, 0); color: rgb(231, 233, 234);\n            border: 1px solid rgba(255, 255, 255, 0.3);\n            cursor: pointer; display: flex; align-items: center; justify-content: center;\n            transition: background 0.2s, transform 0.2s;\n            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);\n        ";
     fab.onmouseover = function () {
-      return fab.style.background = 'rgb(22, 24, 28)';
+      return fab.style.background = fab.hasAttribute('data-pinboard-docked')
+        ? 'var(--x-btn-ghost-hover, rgb(39, 42, 46))'
+        : 'rgb(22, 24, 28)';
     };
     fab.onmouseout = function () {
-      return fab.style.background = 'rgb(0, 0, 0)';
+      return fab.style.background = fab.hasAttribute('data-pinboard-docked')
+        ? 'var(--x-bg-modal, rgb(22, 24, 28))'
+        : 'rgb(0, 0, 0)';
     };
     document.body.appendChild(fab);
 
@@ -8185,6 +8184,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     function syncPosition() {
       var path = window.location.pathname;
       var routeState = getFabRouteState(path);
+      fab.disabled = routeState === 'disabled';
       if (routeState === 'disabled') {
         fab.style.display = 'flex';
         fab.style.opacity = '0.5';
@@ -8196,7 +8196,23 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         fab.style.opacity = '1';
         fab.style.pointerEvents = 'auto';
       }
-      var grokDrawer = document.querySelector('[data-testid="GrokDrawer"]');
+      var dock = document.querySelector('[data-slot="xds-dock"]');
+      var docked = !!dock;
+      var parent = dock || document.body;
+      if (fab.parentElement !== parent) parent.prepend(fab);
+      if (docked !== fab.hasAttribute('data-pinboard-docked')) {
+        fab.toggleAttribute('data-pinboard-docked', docked);
+        fab.style.position = docked ? 'static' : 'fixed';
+        fab.style.width = docked ? '52px' : '57px';
+        fab.style.height = fab.style.width;
+        fab.style.flexShrink = '0';
+        fab.style.borderRadius = docked ? '50%' : '16px';
+        fab.style.boxShadow = docked ? 'none' : '0 0 20px rgba(255, 255, 255, 0.2)';
+        fab.style.borderColor = docked ? 'var(--x-border-normal, rgba(255, 255, 255, 0.14))' : 'rgba(255, 255, 255, 0.3)';
+        fab.style.color = docked ? 'var(--x-fg-primary, rgb(231, 233, 234))' : 'rgb(231, 233, 234)';
+        fab.onmouseout();
+      }
+      var grokDrawer = docked ? null : document.querySelector('[data-testid="GrokDrawer"]');
       if (drawerResizeObserver && grokDrawer !== observedGrokDrawer) {
         if (observedGrokDrawer) drawerResizeObserver.unobserve(observedGrokDrawer);
         observedGrokDrawer = grokDrawer;
@@ -8212,6 +8228,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         fab.style.left = grokAnchorRect.left + grokAnchorRect.width / 2 - fab.offsetWidth / 2 + 'px';
         fab.style.right = 'auto';
       } else {
+        fab.style.bottom = '20px';
         fab.style.left = 'auto';
         fab.style.right = '80px';
       }

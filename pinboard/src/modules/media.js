@@ -25,22 +25,101 @@
     if (src.indexOf('tweet_video_thumb') > -1) return true;
     return false;
   }
+  function isVideoPlaybackUrl(src) {
+    return /^https?:\/\//i.test(src || '') && /\.(mp4|webm|mov)(?:[?#]|$)/i.test(src);
+  }
+  function getBookmarkMedia(elements) {
+    var needsVideoLookup = false;
+    var images = Array.from(elements).map(function (element) {
+      if (element.tagName.toLowerCase() === 'video') {
+        var source = element.querySelector('source[src]');
+        var url = [element.currentSrc, element.src, source && source.src].find(isVideoPlaybackUrl);
+        if (!url) needsVideoLookup = true;
+        return url;
+      }
+      if (/video_thumb/i.test(element.src)) {
+        needsVideoLookup = true;
+        return '';
+      }
+      return formatTwitterUrl(element.src);
+    }).filter(Boolean);
+    return { images: images, needsVideoLookup: needsVideoLookup };
+  }
+  function requestBookmarkMediaJson(url) {
+    return new Promise(function (resolve) {
+      var unavailable = function () { resolve(null); };
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: url,
+          timeout: 8000,
+          onload: function (response) {
+            if (response.status < 200 || response.status >= 300) return unavailable();
+            try {
+              resolve(JSON.parse(response.responseText));
+            } catch {
+              unavailable();
+            }
+          },
+          onerror: unavailable,
+          onabort: unavailable,
+          ontimeout: unavailable
+        });
+      } catch {
+        unavailable();
+      }
+    });
+  }
+  async function resolveBookmarkVideo(postUrl) {
+    var path = new URL(postUrl).pathname;
+    var vx = await requestBookmarkMediaJson('https://api.vxtwitter.com' + path);
+    var vxMedia = (vx && Array.isArray(vx.media_extended) ? vx.media_extended : []).map(function (item) {
+      return item && item.url;
+    }).filter(function (url) {
+      return url && !/video_thumb/i.test(url);
+    });
+    if (vxMedia.some(isVideoPlaybackUrl)) return vxMedia;
+
+    var fx = await requestBookmarkMediaJson('https://api.fxtwitter.com' + path);
+    var media = fx && fx.tweet && fx.tweet.media;
+    var items = media && (media.all || [].concat(media.photos || [], media.videos || []));
+    var fxMedia = (Array.isArray(items) ? items : []).map(function (item) {
+      if (!item) return '';
+      if (isVideoPlaybackUrl(item.url)) return item.url;
+      var formats = Array.isArray(item.formats) ? item.formats : [];
+      var playable = formats.find(function (format) {
+        return format && format.container === 'mp4' && isVideoPlaybackUrl(format.url);
+      }) || formats.find(function (format) {
+        return format && isVideoPlaybackUrl(format.url);
+      });
+      return playable ? playable.url : item.type === 'photo' ? item.url : '';
+    }).filter(Boolean);
+    return fxMedia.some(isVideoPlaybackUrl) ? fxMedia : [];
+  }
   function isWithinQuotedPost(article, element) {
     if (!article || !element) return false;
     var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
     if (quotedArea && quotedArea.contains(element)) return true;
     var condensedMedia = article.querySelector('[data-testid="testCondensedMedia"]');
     if (condensedMedia && condensedMedia.contains(element)) return true;
+    var linkedCard = element.closest('[role="link"]');
+    if (linkedCard && article.contains(linkedCard) && linkedCard.querySelector('time, a[href*="/status/"]')) return true;
     return false;
   }
   function getSaveableMediaElements(article) {
     var mediaElements = [];
     if (!article) return mediaElements;
-    var candidates = article.querySelectorAll('div[data-testid="tweetPhoto"] img, div[data-testid="videoComponent"] video, div[data-testid="videoComponent"] img, div[data-testid="videoPlayer"] video, div[data-testid="videoPlayer"] img');
+    var candidates = article.querySelectorAll(
+      '[data-testid="tweetPhoto"] img, [data-testid="videoComponent"] video, [data-testid="videoComponent"] img, ' +
+      '[data-testid="videoPlayer"] video, [data-testid="videoPlayer"] img, ' +
+      'img[src*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/"][src*="video_thumb"], ' +
+      'video[poster*="pbs.twimg.com/"], video[src*="video.twimg.com"], video:has(source[src*="video.twimg.com"])'
+    );
     candidates.forEach(function (element) {
       var tagName = element.tagName.toLowerCase();
       var src = tagName === 'video' ? element.poster || element.src : element.src;
-      if (isWithinQuotedPost(article, element)) return;
+      if (element.closest('article') !== article || isWithinQuotedPost(article, element)) return;
+      if (element.parentElement.querySelector('a[href*="/i/age_verification/start?"]')) return;
       if (tagName === 'video') {
         mediaElements.push(element);
         return;
@@ -53,17 +132,30 @@
   function getLightboxMediaElement() {
     return document.querySelector('[data-testid="swipe-to-dismiss"] img[src*="pbs.twimg.com/media"]') || document.querySelector('[role="dialog"] img[src*="pbs.twimg.com/media"]') || document.querySelector('div[aria-modal="true"] img[src*="pbs.twimg.com/media"]') || document.querySelector('[role="dialog"] video') || document.querySelector('div[aria-modal="true"] video');
   }
-  function getArticleStatusUrl(article) {
-    if (!article) return '';
-    var quotedArea = article.querySelector('[data-testid="quotedTweet"]');
-    var allTimeElements = article.querySelectorAll('time');
-    for (var i = 0; i < allTimeElements.length; i++) {
-      var timeEl = allTimeElements[i];
-      var link = timeEl.parentElement;
-      if (quotedArea && quotedArea.contains(timeEl)) continue;
-      if (link && link.getAttribute('href')) return normalizeStatusUrl('https://x.com' + link.getAttribute('href'));
+  function getArticleStatusLink(article) {
+    if (!article) return null;
+    var links = article.querySelectorAll('a[href*="/status/"]');
+    var permalink = null;
+    for (var i = 0; i < links.length; i++) {
+      var link = links[i];
+      if (link.closest('article') !== article || isWithinQuotedPost(article, link)) continue;
+      if (!isStatusOrMediaPath(link.pathname)) continue;
+      if (link.querySelector('time')) return link;
+      if (!permalink) permalink = link;
     }
-    return '';
+    return permalink;
+  }
+  function getArticleStatusUrl(article) {
+    var link = getArticleStatusLink(article);
+    return link ? normalizeStatusUrl(link.href) : '';
+  }
+  function getStatusPublishedAt(postUrl) {
+    var match = /\/status\/(\d{15,20})(?=[/?#]|$)/.exec(postUrl || '');
+    if (!match) return null;
+    var snowflake = BigInt(match[1]);
+    if (snowflake > 9223372036854775807n) return null;
+    var date = new Date(Number(snowflake >> 22n) + 1288834974657);
+    return date.toISOString();
   }
   function getCurrentStatusUrl() {
     if (!isStatusOrMediaPath(window.location.pathname)) return '';

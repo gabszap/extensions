@@ -10,18 +10,21 @@
     fab.setAttribute('type', 'button');
     fab.innerHTML = "<svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"currentColor\"><path d=\"M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z\"></path></svg>";
     fab.title = "Abrir Meus Bookmarks (".concat(settings.shortcuts.openGallery.toUpperCase(), ")");
-    fab.onclick = function (e) {
-      if (e.detail === 0) return;
+    fab.onclick = function () {
       createGalleryModal();
     };
 
     // Estilo nativo do X - fundo preto com bordas arredondadas e glow
     fab.style.cssText = "\n            position: fixed; bottom: 20px; right: 80px; z-index: 9998;\n            width: 57px; height: 57px; border-radius: 16px;\n            background: rgb(0, 0, 0); color: rgb(231, 233, 234);\n            border: 1px solid rgba(255, 255, 255, 0.3);\n            cursor: pointer; display: flex; align-items: center; justify-content: center;\n            transition: background 0.2s, transform 0.2s;\n            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);\n        ";
     fab.onmouseover = function () {
-      return fab.style.background = 'rgb(22, 24, 28)';
+      return fab.style.background = fab.hasAttribute('data-pinboard-docked')
+        ? 'var(--x-btn-ghost-hover, rgb(39, 42, 46))'
+        : 'rgb(22, 24, 28)';
     };
     fab.onmouseout = function () {
-      return fab.style.background = 'rgb(0, 0, 0)';
+      return fab.style.background = fab.hasAttribute('data-pinboard-docked')
+        ? 'var(--x-bg-modal, rgb(22, 24, 28))'
+        : 'rgb(0, 0, 0)';
     };
     document.body.appendChild(fab);
 
@@ -43,7 +46,23 @@
         fab.style.opacity = '1';
         fab.style.pointerEvents = 'auto';
       }
-      var grokDrawer = document.querySelector('[data-testid="GrokDrawer"]');
+      var dock = document.querySelector('[data-slot="xds-dock"]');
+      var docked = !!dock;
+      var parent = dock || document.body;
+      if (fab.parentElement !== parent) parent.prepend(fab);
+      if (docked !== fab.hasAttribute('data-pinboard-docked')) {
+        fab.toggleAttribute('data-pinboard-docked', docked);
+        fab.style.position = docked ? 'static' : 'fixed';
+        fab.style.width = docked ? '52px' : '57px';
+        fab.style.height = fab.style.width;
+        fab.style.flexShrink = '0';
+        fab.style.borderRadius = docked ? '50%' : '16px';
+        fab.style.boxShadow = docked ? 'none' : '0 0 20px rgba(255, 255, 255, 0.2)';
+        fab.style.borderColor = docked ? 'var(--x-border-normal, rgba(255, 255, 255, 0.14))' : 'rgba(255, 255, 255, 0.3)';
+        fab.style.color = docked ? 'var(--x-fg-primary, rgb(231, 233, 234))' : 'rgb(231, 233, 234)';
+        fab.onmouseout();
+      }
+      var grokDrawer = docked ? null : document.querySelector('[data-testid="GrokDrawer"]');
       if (drawerResizeObserver && grokDrawer !== observedGrokDrawer) {
         if (observedGrokDrawer) drawerResizeObserver.unobserve(observedGrokDrawer);
         observedGrokDrawer = grokDrawer;
@@ -59,6 +78,7 @@
         fab.style.left = grokAnchorRect.left + grokAnchorRect.width / 2 - fab.offsetWidth / 2 + 'px';
         fab.style.right = 'auto';
       } else {
+        fab.style.bottom = '20px';
         fab.style.left = 'auto';
         fab.style.right = '80px';
       }

@@ -29,7 +29,11 @@
       var hasMedia = hasSaveableMedia(article);
       if (actions.length) {
         actions.forEach(function (action) {
-          action.style.display = hasMedia ? '' : 'none';
+          if (hasMedia && action.hasAttribute('data-pinboard-quick-tag-injected')) {
+            setQuickTagButtonVisualState(action, action.getAttribute('data-pinboard-post-url'), action.matches(':hover'));
+          } else {
+            action.style.display = hasMedia ? '' : 'none';
+          }
         });
         if (button) {
           if (hasMedia) button.style.setProperty('display', 'none', 'important');
@@ -215,7 +219,10 @@
       var quickTagSvg = quickTagBtn.querySelector('svg');
       var quickTagIconContainer = quickTagSvg ? quickTagSvg.parentElement : quickTagBtn;
       if (quickTagIconContainer) {
-        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG.replace('width="16"', 'width="18"').replace('height="16"', 'height="18"') + '</span>';
+        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG + '</span>';
+        var tagSvg = quickTagIconContainer.querySelector('svg');
+        tagSvg.style.width = '22px';
+        tagSvg.style.height = '22px';
       }
       quickTagBtn.onmouseenter = function () {
         setQuickTagButtonVisualState(quickTagBtn, postUrl, true);
@@ -250,6 +257,10 @@
       var iconContainer = bookmarkSvg ? bookmarkSvg.parentElement : bookmarkButton;
       if (iconContainer) {
         iconContainer.innerHTML = BOOKMARK_ICON_SVG;
+        var pinboardBookmarkSvg = iconContainer.querySelector('svg');
+        pinboardBookmarkSvg.style.fill = 'currentColor';
+        pinboardBookmarkSvg.style.width = '22px';
+        pinboardBookmarkSvg.style.height = '22px';
         iconContainer.style.transition = 'color 0.2s';
         iconContainer.style.color = GRAY_COLOR;
         iconContainer.style.display = 'inline-flex';

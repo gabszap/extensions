@@ -9,7 +9,7 @@
 // @grant       GM_download
 // @connect     api.telegram.org
 // @connect     api.vxtwitter.com
-// @version     2.9.1
+// @version     2.9.2
 // @author      gabszap
 // @description Adds an internal bookmark system and tags to X, replacing the Grok button.
 // ==/UserScript==
@@ -142,7 +142,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
   var BLUE_COLOR = 'rgb(29, 155, 240)';
   var GRAY_COLOR = 'rgb(113, 118, 123)';
   var IN_POST_ACTION_BUTTON_SIZE = '32px';
-  var IN_POST_ACTION_BUTTON_GAP = '-8px';
+  var IN_POST_ACTION_BUTTON_GAP = '-3px';
   var LOCAL_FONT_STACK = 'Aptos, "Segoe UI Variable", "SF Pro Display", "Segoe UI", sans-serif';
   var VERSION = GM_info.script.version;
   var SETTINGS_KEY = 'x_bookmark_settings';
@@ -4696,7 +4696,11 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var hasMedia = hasSaveableMedia(article);
       if (actions.length) {
         actions.forEach(function (action) {
-          action.style.display = hasMedia ? '' : 'none';
+          if (hasMedia && action.hasAttribute('data-pinboard-quick-tag-injected')) {
+            setQuickTagButtonVisualState(action, action.getAttribute('data-pinboard-post-url'), action.matches(':hover'));
+          } else {
+            action.style.display = hasMedia ? '' : 'none';
+          }
         });
         if (button) {
           if (hasMedia) button.style.setProperty('display', 'none', 'important');
@@ -4882,7 +4886,10 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var quickTagSvg = quickTagBtn.querySelector('svg');
       var quickTagIconContainer = quickTagSvg ? quickTagSvg.parentElement : quickTagBtn;
       if (quickTagIconContainer) {
-        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG.replace('width="16"', 'width="18"').replace('height="16"', 'height="18"') + '</span>';
+        quickTagIconContainer.innerHTML = '<span data-pinboard-quick-tag-icon="true" style="display:inline-flex; align-items:center; justify-content:center; width:' + IN_POST_ACTION_BUTTON_SIZE + '; height:' + IN_POST_ACTION_BUTTON_SIZE + '; color:' + GRAY_COLOR + '; transition: color 0.2s;">' + ICON_TAG + '</span>';
+        var tagSvg = quickTagIconContainer.querySelector('svg');
+        tagSvg.style.width = '22px';
+        tagSvg.style.height = '22px';
       }
       quickTagBtn.onmouseenter = function () {
         setQuickTagButtonVisualState(quickTagBtn, postUrl, true);
@@ -4917,6 +4924,10 @@ var STORAGE_KEY = 'x_internal_bookmarks';
       var iconContainer = bookmarkSvg ? bookmarkSvg.parentElement : bookmarkButton;
       if (iconContainer) {
         iconContainer.innerHTML = BOOKMARK_ICON_SVG;
+        var pinboardBookmarkSvg = iconContainer.querySelector('svg');
+        pinboardBookmarkSvg.style.fill = 'currentColor';
+        pinboardBookmarkSvg.style.width = '22px';
+        pinboardBookmarkSvg.style.height = '22px';
         iconContainer.style.transition = 'color 0.2s';
         iconContainer.style.color = GRAY_COLOR;
         iconContainer.style.display = 'inline-flex';
@@ -8135,18 +8146,21 @@ var STORAGE_KEY = 'x_internal_bookmarks';
     fab.setAttribute('type', 'button');
     fab.innerHTML = "<svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"currentColor\"><path d=\"M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z\"></path></svg>";
     fab.title = "Abrir Meus Bookmarks (".concat(settings.shortcuts.openGallery.toUpperCase(), ")");
-    fab.onclick = function (e) {
-      if (e.detail === 0) return;
+    fab.onclick = function () {
       createGalleryModal();
     };
 
     // Estilo nativo do X - fundo preto com bordas arredondadas e glow
     fab.style.cssText = "\n            position: fixed; bottom: 20px; right: 80px; z-index: 9998;\n            width: 57px; height: 57px; border-radius: 16px;\n            background: rgb(0, 0, 0); color: rgb(231, 233, 234);\n            border: 1px solid rgba(255, 255, 255, 0.3);\n            cursor: pointer; display: flex; align-items: center; justify-content: center;\n            transition: background 0.2s, transform 0.2s;\n            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);\n        ";
     fab.onmouseover = function () {
-      return fab.style.background = 'rgb(22, 24, 28)';
+      return fab.style.background = fab.hasAttribute('data-pinboard-docked')
+        ? 'var(--x-btn-ghost-hover, rgb(39, 42, 46))'
+        : 'rgb(22, 24, 28)';
     };
     fab.onmouseout = function () {
-      return fab.style.background = 'rgb(0, 0, 0)';
+      return fab.style.background = fab.hasAttribute('data-pinboard-docked')
+        ? 'var(--x-bg-modal, rgb(22, 24, 28))'
+        : 'rgb(0, 0, 0)';
     };
     document.body.appendChild(fab);
 
@@ -8168,7 +8182,23 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         fab.style.opacity = '1';
         fab.style.pointerEvents = 'auto';
       }
-      var grokDrawer = document.querySelector('[data-testid="GrokDrawer"]');
+      var dock = document.querySelector('[data-slot="xds-dock"]');
+      var docked = !!dock;
+      var parent = dock || document.body;
+      if (fab.parentElement !== parent) parent.prepend(fab);
+      if (docked !== fab.hasAttribute('data-pinboard-docked')) {
+        fab.toggleAttribute('data-pinboard-docked', docked);
+        fab.style.position = docked ? 'static' : 'fixed';
+        fab.style.width = docked ? '52px' : '57px';
+        fab.style.height = fab.style.width;
+        fab.style.flexShrink = '0';
+        fab.style.borderRadius = docked ? '50%' : '16px';
+        fab.style.boxShadow = docked ? 'none' : '0 0 20px rgba(255, 255, 255, 0.2)';
+        fab.style.borderColor = docked ? 'var(--x-border-normal, rgba(255, 255, 255, 0.14))' : 'rgba(255, 255, 255, 0.3)';
+        fab.style.color = docked ? 'var(--x-fg-primary, rgb(231, 233, 234))' : 'rgb(231, 233, 234)';
+        fab.onmouseout();
+      }
+      var grokDrawer = docked ? null : document.querySelector('[data-testid="GrokDrawer"]');
       if (drawerResizeObserver && grokDrawer !== observedGrokDrawer) {
         if (observedGrokDrawer) drawerResizeObserver.unobserve(observedGrokDrawer);
         observedGrokDrawer = grokDrawer;
@@ -8184,6 +8214,7 @@ var STORAGE_KEY = 'x_internal_bookmarks';
         fab.style.left = grokAnchorRect.left + grokAnchorRect.width / 2 - fab.offsetWidth / 2 + 'px';
         fab.style.right = 'auto';
       } else {
+        fab.style.bottom = '20px';
         fab.style.left = 'auto';
         fab.style.right = '80px';
       }

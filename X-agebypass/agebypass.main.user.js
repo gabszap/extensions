@@ -548,9 +548,9 @@
       var isVideo = false;
       var item = overlayMedia && overlayMedia[overlayIndex];
       if (item) {
-        isVideo = item.type === "video" || item.type === "animated_gif";
+        isVideo = isVideoMediaItem(item);
         if (isVideo) {
-          src = (item.video && item.video.urls && item.video.urls[0]) || item.url || "";
+          src = getVideoMediaSource(item);
         } else {
           src = item.url || getOverlayImageSource();
         }
@@ -648,15 +648,17 @@
     overlayIndex = index;
 
     var item = mediaAll[index];
-    var isVideo = item.type === "video" || item.type === "animated_gif";
+    var isVideo = isVideoMediaItem(item);
     resetOverlayZoom();
+    overlayVideo.loop = isGifMediaItem(item);
+    overlayVideo.muted = isGifMediaItem(item);
 
     if (isVideo) {
       overlayImg.style.display = "none";
       overlayVideo.style.display = "block";
       setOverlayZoomControlsVisible(false);
 
-      var videoSrc = (item.video && item.video.urls && item.video.urls[0]) || item.url || "";
+      var videoSrc = getVideoMediaSource(item);
       logVerbose("Video source:", videoSrc);
 
       overlayVideo.poster = "";
@@ -708,6 +710,16 @@
   // ==================== HELPERS ====================
 
   function extractTweetData(tweetNode) {
+    var verificationLink = findAgeVerificationLink(tweetNode);
+    if (verificationLink) {
+      var params = new URL(verificationLink.href).searchParams;
+      var user = params.get("screen_name");
+      var id = params.get("status_id");
+      if (/^[a-z0-9_]+$/i.test(user || "") && /^\d+$/.test(id || "")) {
+        return { user: user, id: id };
+      }
+    }
+
     var link = tweetNode.querySelector('a[href*="/status/"]');
     if (!link) return null;
     var m = link.href.match(/(?:twitter|x)\.com\/([^/]+)\/status\/(\d+)/);
@@ -722,6 +734,14 @@
       if (txt === "Show" || txt === "Mostrar") {
         return buttons[i];
       }
+    }
+    return null;
+  }
+
+  function findAgeVerificationLink(tweetNode) {
+    var links = tweetNode.querySelectorAll('a[href*="/i/age_verification/start?"]');
+    for (var i = 0; i < links.length; i++) {
+      if (links[i].closest("article") === tweetNode) return links[i];
     }
     return null;
   }
@@ -760,6 +780,8 @@
   }
 
   function hasAgeRestriction(tweetNode) {
+    if (findAgeVerificationLink(tweetNode)) return true;
+
     var restrictionText = findRestrictionText(tweetNode);
     var showBtn = findShowButton(tweetNode);
 
@@ -779,6 +801,31 @@
   }
 
   function findMediaContainer(tweetNode) {
+    var verificationLink = findAgeVerificationLink(tweetNode);
+    if (verificationLink) {
+      var preview = verificationLink.closest('div[style*="aspect-ratio"]') ||
+        verificationLink.closest("div.overflow-hidden, div.overflow-clip");
+      if (preview && preview.closest("article") === tweetNode) return preview;
+
+      // The post detail layout can render a warning without a sized preview.
+      // Replace the smallest block that contains both the warning and its link.
+      var warning = verificationLink.parentElement;
+      while (warning && warning !== tweetNode) {
+        if (warning.querySelector('a[href*="/status/"], article, [role="group"]')) break;
+        if (isRestrictionMatch(warning.textContent || "")) {
+          var backdrop = warning.parentElement;
+          if (backdrop && backdrop !== tweetNode &&
+              backdrop.querySelector(':scope > img.absolute.inset-0') &&
+              !backdrop.querySelector('a[href*="/status/"], article, [role="group"]')) {
+            return backdrop;
+          }
+          return warning;
+        }
+        warning = warning.parentElement;
+      }
+      return null;
+    }
+
     var btn = findShowButton(tweetNode);
     var textDiv = findRestrictionText(tweetNode);
 
@@ -917,14 +964,22 @@
     }
   }
 
+  function isGifMediaItem(item) {
+    return item.type === "gif" || item.type === "animated_gif";
+  }
+
   function isVideoMediaItem(item) {
-    if (!item) return false;
-    return item.type === "video" || item.type === "animated_gif";
+    return !!item && (item.type === "video" || (isGifMediaItem(item) &&
+      !(/\.gif(?:[?#]|$)|^data:image\/gif/i.test(item.url || ""))));
   }
 
   function getVideoMediaSource(item) {
     if (!item) return "";
     if (item.video && item.video.urls && item.video.urls[0]) return item.video.urls[0];
+    var mp4 = Array.isArray(item.formats) && item.formats.find(function (format) {
+      return format.container === "mp4" && format.url;
+    });
+    if (mp4) return mp4.url;
     return item.url || "";
   }
 
@@ -984,6 +1039,12 @@
   }
 
   function findActionBar(tweetNode) {
+    var engagementButtons = tweetNode.querySelectorAll('button.x-engagement-button');
+    for (var i = 0; i < engagementButtons.length; i++) {
+      var group = engagementButtons[i].closest('[role="group"]');
+      if (group && group.closest("article") === tweetNode) return group;
+    }
+
     var moreBtn = tweetNode.querySelector('[data-testid="caret"]');
     if (moreBtn) {
       var el = moreBtn;
@@ -1021,24 +1082,34 @@
     }
 
     var allDivs = tweetNode.querySelectorAll("div");
-    for (var i = 0; i < allDivs.length; i++) {
-      var cn = allDivs[i].className || "";
+    for (var j = 0; j < allDivs.length; j++) {
+      var cn = allDivs[j].className || "";
       if (cn.indexOf("r-1kkk96v") !== -1) {
-        var flexRow = allDivs[i].querySelector('[class*="r-1cmwbt1"]');
+        var flexRow = allDivs[j].querySelector('[class*="r-1cmwbt1"]');
         if (flexRow) {
           logVerbose("Action bar found via r-1kkk96v/r-1cmwbt1");
           return flexRow;
         }
-        var firstChild = allDivs[i].firstElementChild;
+        var firstChild = allDivs[j].firstElementChild;
         if (firstChild) {
           logVerbose("Action bar found via r-1kkk96v/first-child");
           return firstChild;
         }
         logVerbose("Action bar found via r-1kkk96v/self");
-        return allDivs[i];
+        return allDivs[j];
       }
     }
 
+    return null;
+  }
+
+  function findGrokButton(tweetNode) {
+    var buttons = tweetNode.querySelectorAll(
+      'button[aria-label*="Grok" i], button[aria-label="Explique este post" i], button[aria-label="Explain this post" i]'
+    );
+    for (var i = 0; i < buttons.length; i++) {
+      if (buttons[i].closest("article") === tweetNode) return buttons[i];
+    }
     return null;
   }
 
@@ -1051,13 +1122,15 @@
 
   // ==================== EYE BUTTON ====================
 
-  function createEyeButton(actionBar, mediaContainer, tweetData) {
+  function createEyeButton(actionBar, mediaContainer, tweetData, grokButton) {
     var existing = actionBar.querySelector(".fx-reveal-btn");
     if (existing) return existing;
 
     var btn = document.createElement("button");
+    btn.type = "button";
     btn.className = "fx-reveal-btn";
     btn.title = "Reveal image";
+    btn.setAttribute("aria-label", btn.title);
 
     btn.innerHTML = [
       '<svg viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block">',
@@ -1076,6 +1149,7 @@
       "border-radius:9999px",
       "width:34px",
       "height:34px",
+      "flex-shrink:0",
       "padding:0",
       "margin:0",
       "cursor:pointer",
@@ -1100,7 +1174,21 @@
       triggerReveal(mediaContainer, tweetData, btn, "manual", null, parentArticle);
     });
 
-    actionBar.insertBefore(btn, actionBar.firstChild);
+    if (grokButton) {
+      if (!document.getElementById("fx-reveal-header-style")) {
+        var style = document.createElement("style");
+        style.id = "fx-reveal-header-style";
+        style.textContent = ".fx-reveal-btn + .fx-reveal-grok { display: none !important; }";
+        document.head.appendChild(style);
+      }
+      grokButton.classList.add("fx-reveal-grok");
+      btn.style.width = "32px";
+      btn.style.height = "32px";
+      btn.style.marginBlock = "-8px";
+      actionBar.insertBefore(btn, grokButton);
+    } else {
+      actionBar.insertBefore(btn, actionBar.firstChild);
+    }
     logVerbose("Eye button added to action bar");
     return btn;
   }
@@ -1140,7 +1228,7 @@
           }
 
           logVerbose("Media found:", mediaAll.length, "item(s)");
-          if (mediaAll.length > 0 && (mediaAll[0].type === "video" || mediaAll[0].type === "animated_gif")) {
+          if (isVideoMediaItem(mediaAll[0])) {
             logVerbose(
               "Video item details:",
               mediaAll[0].url,
@@ -1172,12 +1260,15 @@
 
   function replaceWithGrid(container, mediaAll, tweetNode) {
     var count = mediaAll.length;
+    var animatedGrid = count >= 3 && mediaAll.some(isGifMediaItem);
     logVerbose("Replacing with grid layout, count:", count);
 
     container.innerHTML = "";
 
     // Mark this container as FX-revealed
     container.setAttribute("data-fx-revealed", "1");
+    // Remove the native preview frame and the warning's inset padding.
+    container.classList.remove("after:border", "after:border-normal", "p-6");
 
     var containerRules = [
       "background:none",
@@ -1190,7 +1281,7 @@
       container.style.cssText = containerRules.join(";");
 
       var singleItem = mediaAll[0];
-      var isSingleVideo = singleItem.type === "video" || singleItem.type === "animated_gif";
+      var isSingleVideo = isVideoMediaItem(singleItem);
 
       // Replicate Twitter's inner wrapper (r-k200y) for proper max-width
       var maxContainerHeight = 510; // Twitter's max media height in feed
@@ -1271,28 +1362,11 @@
       containerRules.push("overflow:hidden");
       containerRules.push("border:1px solid rgb(47,51,54)");
       container.style.cssText = containerRules.join(";");
-      container.style.maxHeight = "320px";
+      if (!animatedGrid) container.style.maxHeight = "320px";
 
-      var leftUrl = mediaAll[0].url;
-      var leftCell = document.createElement("div");
-      leftCell.style.cssText = "display:flex;width:100%;height:100%;overflow:hidden;cursor:pointer;position:relative";
+      var leftCell = makeGridImage(mediaAll, 0, true);
       leftCell.style.gridRow = "1 / -1";
       leftCell.style.gridColumn = "1 / 2";
-      markRevealedMediaForPinboard(leftCell, mediaAll[0]);
-
-      var leftImg = document.createElement("img");
-      leftImg.src = leftUrl;
-      leftImg.alt = "";
-      leftImg.draggable = false;
-      leftImg.style.cssText =
-        "display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;min-width:0;min-height:0";
-
-      leftCell.appendChild(leftImg);
-      leftCell.addEventListener("click", function (e) {
-        e.stopPropagation();
-        e.preventDefault();
-        showOverlay(mediaAll, 0);
-      });
       container.appendChild(leftCell);
 
       var img1 = makeGridImage(mediaAll, 1, true);
@@ -1312,12 +1386,18 @@
       containerRules.push("overflow:hidden");
       containerRules.push("border:1px solid rgb(47,51,54)");
       container.style.cssText = containerRules.join(";");
-      container.style.maxHeight = "320px";
+      if (!animatedGrid) container.style.maxHeight = "320px";
 
       for (var j = 0; j < Math.min(count, 4); j++) {
         var item2 = makeGridImage(mediaAll, j, true);
         container.appendChild(item2);
       }
+    }
+
+    if (animatedGrid) {
+      container.style.width = "100%";
+      container.style.aspectRatio = "16 / 9";
+      container.style.gridTemplateRows = "repeat(2, minmax(0, 1fr))";
     }
 
     // Add subtle FX badge to indicate media was revealed by the script
@@ -1353,12 +1433,10 @@
   }
 
   function makeGridImage(mediaAll, index, square) {
-    var mediaUrl = mediaAll[index].url;
-    var isVideo = mediaAll[index].type === "video" || mediaAll[index].type === "animated_gif";
-    var urlIsVideo =
-      mediaUrl.match(/\.(mp4|webm|mov)(\?|$)/i) ||
-      mediaUrl.indexOf("/amplify_video/") !== -1 ||
-      mediaUrl.indexOf("/video_tweet/") !== -1;
+    var item = mediaAll[index];
+    var isVideo = isVideoMediaItem(item);
+    var isLoopingVideo = isVideo && isGifMediaItem(item);
+    var mediaUrl = isVideo ? item.thumbnail_url : item.url;
 
     var containerDiv = document.createElement("div");
     containerDiv.style.cssText = [
@@ -1371,11 +1449,21 @@
     ].join(";");
     markRevealedMediaForPinboard(containerDiv, mediaAll[index]);
 
-    if (isVideo && urlIsVideo) {
+    if (isLoopingVideo) {
+      var gifVideo = document.createElement("video");
+      gifVideo.src = getVideoMediaSource(item);
+      if (mediaUrl) gifVideo.poster = mediaUrl;
+      gifVideo.autoplay = true;
+      gifVideo.muted = true;
+      gifVideo.loop = true;
+      gifVideo.playsInline = true;
+      gifVideo.style.cssText = "display:block;width:100%;height:100%;object-fit:" +
+        (square ? "cover" : "contain") + ";pointer-events:none";
+      containerDiv.appendChild(gifVideo);
+    } else if (isVideo && !mediaUrl) {
       containerDiv.style.background = "#1a1a2e";
       containerDiv.style.justifyContent = "center";
       containerDiv.style.alignItems = "center";
-      containerDiv.appendChild(createPinboardVideoMarker(mediaAll[index]));
     } else {
       var img = document.createElement("img");
       img.src = mediaUrl;
@@ -1412,9 +1500,11 @@
       containerDiv.appendChild(img);
     }
 
-    if (isVideo) {
+    if (isVideo && !isLoopingVideo) {
+      containerDiv.appendChild(createPinboardVideoMarker(item));
       var playBtn = document.createElement("div");
-      playBtn.innerHTML = "&#9654;";
+      playBtn.setAttribute("aria-hidden", "true");
+      playBtn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" style="display:block;fill:currentColor"><path d="M8 4.9v14.2a1 1 0 0 0 1.5.86l11.2-7.1a1 1 0 0 0 0-1.72L9.5 4.04A1 1 0 0 0 8 4.9Z"/></svg>';
       playBtn.style.cssText = [
         "position:absolute",
         "top:50%",
@@ -1428,7 +1518,6 @@
         "display:flex",
         "align-items:center",
         "justify-content:center",
-        "font-size:20px",
         "pointer-events:none",
         "z-index:2",
         "box-shadow:0 2px 8px rgba(0,0,0,0.3)",
@@ -1934,7 +2023,8 @@
       return;
     }
 
-    var actionBar = findActionBar(tweetNode);
+    var grokButton = findGrokButton(tweetNode);
+    var actionBar = grokButton ? grokButton.parentElement : findActionBar(tweetNode);
     if (!actionBar) {
       logVerbose("Could not find action bar for:", tweetData.user, tweetData.id);
       return;
@@ -1949,7 +2039,7 @@
     tweetNode.classList.add(PROCESSED_CLASS);
     logVerbose("Processing tweet:", tweetData.user, tweetData.id);
 
-    var btn = createEyeButton(actionBar, mediaContainer, tweetData);
+    var btn = createEyeButton(actionBar, mediaContainer, tweetData, grokButton);
 
     if (shouldAutoRevealHere() && canAutoReveal(tweetNode)) {
       markAutoRevealPending(tweetNode);
@@ -1969,19 +2059,28 @@
   }
 
   var observer = new MutationObserver(function (mutations) {
+    var articles = new Set();
     for (var m = 0; m < mutations.length; m++) {
-      var nodes = mutations[m].addedNodes;
+      var mutation = mutations[m];
+      var nodes = mutation.addedNodes;
+      if (!nodes.length) continue;
+
+      var parentArticle = mutation.target.closest("article");
+      if (parentArticle) articles.add(parentArticle);
+
       for (var n = 0; n < nodes.length; n++) {
         var node = nodes[n];
         if (node.nodeType !== 1) continue;
-        if (node.matches && node.matches("article")) {
-          processTweet(node);
-        } else if (node.querySelector) {
-          var article = node.querySelector("article");
-          if (article) processTweet(article);
+        if (node.matches("article")) articles.add(node);
+        var nestedArticles = node.querySelectorAll("article");
+        for (var a = 0; a < nestedArticles.length; a++) {
+          articles.add(nestedArticles[a]);
         }
       }
     }
+    articles.forEach(function (article) {
+      if (article.isConnected) processTweet(article);
+    });
   });
 
   observer.observe(document.body, { childList: true, subtree: true });

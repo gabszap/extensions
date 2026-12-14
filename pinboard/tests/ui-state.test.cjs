@@ -28,7 +28,7 @@ test('photo lightboxes and unsupported routes hide the floating button', () => {
 });
 
 test('ordinary supported X routes keep the floating button visible', () => {
-  for (const path of ['/', '/home', '/explore', '/settings/account', '/notifications', '/i/bookmarks', '/lordland_', '/lordland_/status/123']) {
+  for (const path of ['/', '/home', '/explore', '/settings/account', '/notifications', '/i/bookmarks', '/lordland_', '/lordland_/reposts', '/lordland_/reposts/', '/lordland_/status/123']) {
     assert.equal(getFabRouteState(path), 'visible', path);
   }
 });

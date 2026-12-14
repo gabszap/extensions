@@ -990,13 +990,58 @@
       !(/\.gif(?:[?#]|$)|^data:image\/gif/i.test(item.url || ""))));
   }
 
+  function getVideoUrlResolutionArea(url) {
+    var m = String(url || "").match(/\/(\d{2,5})x(\d{2,5})(?:\/|$)/);
+    return m ? (Number(m[1]) || 0) * (Number(m[2]) || 0) : 0;
+  }
+
+  function isHevcVideoFormat(format) {
+    var codec = String((format && format.codec) || "").toLowerCase();
+    var url = String((format && format.url) || "").toLowerCase();
+    return codec === "hevc" || url.indexOf("/hevc/") !== -1 || url.indexOf("hevc") !== -1;
+  }
+
+  function pickBestVideoFormatUrl(formats) {
+    if (!Array.isArray(formats) || formats.length === 0) return "";
+    var playable = formats.filter(function (format) {
+      if (!format || !format.url) return false;
+      var container = String(format.container || "").toLowerCase();
+      if (container === "m3u8" || /\.m3u8(?:[?#]|$)/i.test(format.url)) return false;
+      return true;
+    });
+    if (playable.length === 0) return "";
+
+    var preferred = playable.filter(function (format) {
+      var container = String(format.container || "").toLowerCase();
+      var isMp4 = container === "mp4" || /\.mp4(?:[?#]|$)/i.test(format.url);
+      return isMp4 && !isHevcVideoFormat(format);
+    });
+    var pool = preferred.length > 0 ? preferred : playable;
+
+    var best = pool[0];
+    var bestBitrate = Number(best.bitrate || best.bit_rate) || 0;
+    var bestArea = (Number(best.width) || 0) * (Number(best.height) || 0) || getVideoUrlResolutionArea(best.url);
+
+    for (var i = 1; i < pool.length; i++) {
+      var candidate = pool[i];
+      var bitrate = Number(candidate.bitrate || candidate.bit_rate) || 0;
+      var area = (Number(candidate.width) || 0) * (Number(candidate.height) || 0) || getVideoUrlResolutionArea(candidate.url);
+      if (bitrate > bestBitrate || (bitrate === bestBitrate && area > bestArea)) {
+        best = candidate;
+        bestBitrate = bitrate;
+        bestArea = area;
+      }
+    }
+
+    return best && best.url ? best.url : "";
+  }
+
   function getVideoMediaSource(item) {
     if (!item) return "";
+    var bestFormatUrl = pickBestVideoFormatUrl(item.formats);
+    if (bestFormatUrl) return bestFormatUrl;
+    if (item.url && !/\.m3u8(?:[?#]|$)/i.test(item.url)) return item.url;
     if (item.video && item.video.urls && item.video.urls[0]) return item.video.urls[0];
-    var mp4 = Array.isArray(item.formats) && item.formats.find(function (format) {
-      return format.container === "mp4" && format.url;
-    });
-    if (mp4) return mp4.url;
     return item.url || "";
   }
 

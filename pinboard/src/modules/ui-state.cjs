@@ -14,7 +14,7 @@ function getFabRouteState(path) {
   var isBookmarks = path === '/i/bookmarks';
   var isHistory = path === '/history' || path.startsWith('/history/') || path === '/i/history' || path.startsWith('/i/history/');
   var isStudio = path === '/i/jf/creators/studio';
-  var isProfile = !reserved.includes(firstSegment) && /^\/[a-zA-Z0-9_]{1,15}(\/(with_replies|media|likes|highlights|articles|communities))?\/?$/.test(path);
+  var isProfile = !reserved.includes(firstSegment) && /^\/[a-zA-Z0-9_]{1,15}(\/(with_replies|reposts|media|likes|highlights|articles|communities))?\/?$/.test(path);
   var isStatus = !reserved.includes(firstSegment) && /^\/[a-zA-Z0-9_]{1,15}\/status\/\d+/.test(path);
   var isLists = !reserved.includes(firstSegment) && /^\/[a-zA-Z0-9_]{1,15}\/lists/.test(path);
 

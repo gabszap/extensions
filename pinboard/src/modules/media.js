@@ -70,6 +70,30 @@
       }
     });
   }
+  function pickBestPlayableVideoFormat(formats) {
+    if (!Array.isArray(formats) || formats.length === 0) return null;
+    var playable = formats.filter(function (format) {
+      return format && isVideoPlaybackUrl(format.url);
+    });
+    if (!playable.length) return null;
+    var preferred = playable.filter(function (format) {
+      var url = String(format.url || '').toLowerCase();
+      var isMp4 = format.container === 'mp4' || /\.mp4(?:[?#]|$)/i.test(url);
+      var isHevc = String(format.codec || '').toLowerCase() === 'hevc' || url.indexOf('hevc') !== -1;
+      return isMp4 && !isHevc;
+    });
+    var pool = preferred.length ? preferred : playable;
+    var best = pool[0];
+    var bestBitrate = Number(best.bitrate || best.bit_rate) || 0;
+    for (var i = 1; i < pool.length; i++) {
+      var bitrate = Number(pool[i].bitrate || pool[i].bit_rate) || 0;
+      if (bitrate > bestBitrate) {
+        best = pool[i];
+        bestBitrate = bitrate;
+      }
+    }
+    return best;
+  }
   async function resolveBookmarkVideo(postUrl) {
     var path = new URL(postUrl).pathname;
     var vx = await requestBookmarkMediaJson('https://api.vxtwitter.com' + path);
@@ -85,14 +109,10 @@
     var items = media && (media.all || [].concat(media.photos || [], media.videos || []));
     var fxMedia = (Array.isArray(items) ? items : []).map(function (item) {
       if (!item) return '';
+      var playable = pickBestPlayableVideoFormat(item.formats);
+      if (playable) return playable.url;
       if (isVideoPlaybackUrl(item.url)) return item.url;
-      var formats = Array.isArray(item.formats) ? item.formats : [];
-      var playable = formats.find(function (format) {
-        return format && format.container === 'mp4' && isVideoPlaybackUrl(format.url);
-      }) || formats.find(function (format) {
-        return format && isVideoPlaybackUrl(format.url);
-      });
-      return playable ? playable.url : item.type === 'photo' ? item.url : '';
+      return item.type === 'photo' ? item.url : '';
     }).filter(Boolean);
     return fxMedia.some(isVideoPlaybackUrl) ? fxMedia : [];
   }

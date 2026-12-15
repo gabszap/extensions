@@ -4,7 +4,7 @@
 
   function clonePostActionButton(button) {
     var clone = button.cloneNode(true);
-    ['id', 'data-slot', 'data-base-ui-tooltip-trigger', 'aria-describedby', 'aria-expanded'].forEach(function (attr) {
+    ['id', 'data-slot', 'data-base-ui-tooltip-trigger', 'aria-describedby', 'aria-expanded', 'aria-haspopup'].forEach(function (attr) {
       clone.removeAttribute(attr);
     });
     clone.querySelectorAll('[id]').forEach(function (element) {
@@ -13,12 +13,47 @@
     return clone;
   }
 
+  function findPinboardHeaderMenuButton(article) {
+    var caretButtons = article.querySelectorAll('[data-testid="caret"]');
+    for (var c = 0; c < caretButtons.length; c++) {
+      if (caretButtons[c].closest('article') === article && !isWithinQuotedPost(article, caretButtons[c])) {
+        return caretButtons[c];
+      }
+    }
+    var menuTriggers = article.querySelectorAll('button[data-slot="xds-menu-trigger"]');
+    for (var m = 0; m < menuTriggers.length; m++) {
+      var trigger = menuTriggers[m];
+      if (trigger.closest('article') !== article || isWithinQuotedPost(article, trigger)) continue;
+      if (trigger.classList.contains('x-engagement-button')) continue;
+      if (trigger.querySelector('use[href="#icon-more-dots-hor"], use[href*="more-dots"]')) {
+        return trigger;
+      }
+    }
+    var labeledButtons = article.querySelectorAll(
+      'button[aria-haspopup="menu"][aria-label="Mais" i], ' +
+      'button[aria-haspopup="menu"][aria-label="More" i], ' +
+      'button[aria-haspopup="menu"][aria-label="M\u00e1s" i], ' +
+      'button[aria-haspopup="menu"][aria-label="Plus" i]'
+    );
+    for (var l = 0; l < labeledButtons.length; l++) {
+      var labeled = labeledButtons[l];
+      if (labeled.closest('article') !== article || isWithinQuotedPost(article, labeled)) continue;
+      if (labeled.classList.contains('x-engagement-button')) continue;
+      return labeled;
+    }
+    return null;
+  }
+
   function injectButtons() {
     document.querySelectorAll('article').forEach(function (article) {
       var _downloadBtn$querySel;
-      var button = Array.from(article.querySelectorAll(PINBOARD_GROK_SELECTOR)).find(function (candidate) {
+      var grokButton = Array.from(article.querySelectorAll(PINBOARD_GROK_SELECTOR)).find(function (candidate) {
         return candidate.closest('article') === article && !isWithinQuotedPost(article, candidate);
       });
+      var isHeaderGrok = !!(grokButton && !grokButton.classList.contains('x-engagement-button'));
+      var headerMenuButton = isHeaderGrok ? null : findPinboardHeaderMenuButton(article);
+      var button = isHeaderGrok ? grokButton : (headerMenuButton || grokButton);
+      var hideAnchorButton = isHeaderGrok || (!headerMenuButton && !!grokButton);
       var actions = Array.from(article.querySelectorAll(
         '[data-pinboard-injected], [data-pinboard-download-injected], [data-pinboard-quick-tag-injected]'
       )).filter(function (action) {
@@ -35,7 +70,7 @@
             action.style.display = hasMedia ? '' : 'none';
           }
         });
-        if (button) {
+        if (button && hideAnchorButton) {
           if (hasMedia) button.style.setProperty('display', 'none', 'important');
           else button.style.removeProperty('display');
         }
@@ -251,7 +286,9 @@
       button.parentNode.insertBefore(downloadBtn, button);
       button.parentNode.insertBefore(quickTagBtn, button);
       button.parentNode.insertBefore(bookmarkButton, button);
-      button.style.setProperty('display', 'none', 'important');
+      if (hideAnchorButton) {
+        button.style.setProperty('display', 'none', 'important');
+      }
       setQuickTagButtonVisualState(quickTagBtn, postUrl, false);
       bookmarkButton.setAttribute('data-pinboard-injected', 'true');
       applyInPostActionButtonSize(bookmarkButton);

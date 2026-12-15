@@ -25,7 +25,7 @@ Uses the [fxTwitter API](https://github.com/FxEmbed/FxEmbed) with automatic fall
   - Keyboard navigation (left/right arrows to browse, Esc to close)
   - Image zoom controls, percentage display, wheel zoom, click-to-zoom toggle, and drag-to-pan while zoomed
   - Open original image from the viewer toolbar
-- **Video and GIF support** — videos open in the lightbox with playback controls. GIFs animate inline, including those served as muted looping MP4s. Groups of three or four GIFs fill the available width.
+- **Video and GIF support** — videos select the highest-bitrate non-HEVC MP4 variant available and open in the lightbox with playback controls. GIFs animate inline, including those served as muted looping MP4s. Groups of three or four GIFs fill the available width.
 - **Multi-language** — detects Portuguese ("Mostrar"), English ("Show"), Spanish, and French age restriction indicators
 - **API caching** — responses are cached for 30 minutes to avoid redundant API calls
 - **Compatible** — revealed media uses native-like media markers and emits a lightweight `pinboard:media-revealed` / `fx-reveal:media-revealed` event so companion scripts such as Pinboard can rescan posts after reveal

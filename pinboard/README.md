@@ -12,7 +12,7 @@ A userscript that provides a local bookmark system. Bookmarks are stored entirel
 ## Table of Contents
 
 - [Features](#features)
-- [What's new in 2.9.2](#whats-new-in-292)
+- [What's new in 2.9.3](#whats-new-in-293)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Usage](#usage)
@@ -29,7 +29,7 @@ A userscript that provides a local bookmark system. Bookmarks are stored entirel
 
 ### Core bookmarking
 
-- **Post actions** for saving, tagging, and downloading media appear in the Grok slot on supported posts.
+- **Post actions** for saving, tagging, and downloading media appear in the post header (next to the `...` menu button on timeline/repost views, or in the Grok header slot on post pages).
 - **Saves locally** via `GM_setValue` — post URL, images (max 4096x4096), tags, timestamps, post date, username, and avatar.
 - **Center toast** on bookmark add/remove mimicking X's native style, with a "Ver galeria" shortcut.
 - **Quick tagging after save** — immediately add existing tags or create a new tag from the post/page without opening the gallery.
@@ -111,6 +111,12 @@ Floating action bar when items are selected:
 | Close modal | `Escape` | Yes |
 | Toggle view | `G` | Yes |
 | Open settings | `S` | Yes |
+
+## What's new in 2.9.3
+
+- Keeps the floating gallery launcher visible on profile `/reposts` routes.
+- Anchors download, quick-tag, and internal bookmark actions in the post header next to the `...` menu button on timeline and repost layouts, instead of the bottom engagement bar.
+- Picks the highest-bitrate non-HEVC MP4 variant when resolving videos through the FxTwitter fallback.
 
 ## What's new in 2.9.2
 
